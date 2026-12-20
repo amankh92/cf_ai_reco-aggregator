@@ -141,7 +141,7 @@ function VideoPanel({ id, finished, onChanged }: { id: string; finished: number;
           Save notes
         </button>
         <button type="button" onClick={reanalyze} disabled={running}>
-          {running ? "Analyzing…" : "Re-analyze"}
+          {running ? "Analyzing…" : detail.status === "failed" ? "Retry" : "Re-analyze"}
         </button>
         {message && <span className="hint">{message}</span>}
       </div>

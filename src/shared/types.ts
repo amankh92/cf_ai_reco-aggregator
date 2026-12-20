@@ -133,8 +133,5 @@ export type ChatClientFrame =
   | { type: "chat_stop" }
   | { type: "chat_retry" };
 
-/** Server → browser chat frame. */
-export interface ChatServerFrame {
-  type: "chat";
-  chat: ChatView;
-}
+/** Server → browser chat frames: the chat, or a notice for one tab (limit reached, busy). */
+export type ChatServerFrame = { type: "chat"; chat: ChatView } | { type: "chat_notice"; message: string };

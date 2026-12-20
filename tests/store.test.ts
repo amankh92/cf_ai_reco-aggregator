@@ -51,7 +51,7 @@ const fts = (query: string) =>
 describe("migrate", () => {
   it("is idempotent and records the version", () => {
     store.migrate();
-    expect(db.prepare("SELECT version FROM schema_meta").get()).toEqual({ version: 3 });
+    expect(db.prepare("SELECT version FROM schema_meta").get()).toEqual({ version: 4 });
   });
 });
 
@@ -181,6 +181,18 @@ describe("catalog matches", () => {
     ]);
     expect(saved).toEqual({ items: 1 });
     expect(store.getVideoDetail("vid1")!.mentions).toMatchObject([{ itemId: dune.id, timestampSec: 5 }]);
+  });
+});
+
+describe("chat turns", () => {
+  it("counts accepted messages once and prunes old rows", () => {
+    store.recordChatTurn("chat:a", 1000);
+    store.recordChatTurn("chat:a", 1000);
+    store.recordChatTurn("chat:b", 2000);
+    expect(store.chatTurnsSince(0)).toBe(2);
+    expect(store.chatTurnsSince(1500)).toBe(1);
+    store.recordChatTurn("chat:c", 3 * 24 * 60 * 60 * 1000);
+    expect(store.chatTurnsSince(0)).toBe(1);
   });
 });
 

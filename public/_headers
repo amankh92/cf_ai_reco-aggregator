@@ -1,0 +1,8 @@
+# Security headers for the static SPA (Workers Static Assets).
+# Images: TMDB posters, Open Library covers, Google Books thumbnails.
+# connect-src 'self' covers the same-origin agent WebSocket.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://image.tmdb.org https://covers.openlibrary.org https://books.google.com https://books.googleusercontent.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()

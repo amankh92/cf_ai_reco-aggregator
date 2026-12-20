@@ -19,6 +19,7 @@ export function App() {
   const seenTerminal = useRef(new Map<string, number>());
   const [chat, setChat] = useState<ChatView | null>(null);
   const [connected, setConnected] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -44,8 +45,9 @@ export function App() {
     onMessage: (event: MessageEvent) => {
       if (typeof event.data !== "string") return;
       try {
-        const frame = JSON.parse(event.data) as Partial<ChatServerFrame>;
+        const frame = JSON.parse(event.data) as ChatServerFrame;
         if (frame.type === "chat" && frame.chat) setChat(frame.chat);
+        if (frame.type === "chat_notice" && frame.message) setNotice(frame.message);
       } catch {
         // Not a chat frame.
       }
@@ -67,7 +69,13 @@ export function App() {
     },
   });
 
-  const sendChat = useCallback((frame: ChatClientFrame) => agent.send(JSON.stringify(frame)), [agent]);
+  const sendChat = useCallback(
+    (frame: ChatClientFrame) => {
+      setNotice(null);
+      agent.send(JSON.stringify(frame));
+    },
+    [agent],
+  );
 
   const onSubmitted = (video: VideoSummary) => {
     setVideos((list) => [video, ...list.filter((v) => v.id !== video.id)]);
@@ -94,7 +102,7 @@ export function App() {
               <SubmitForm onSubmitted={onSubmitted} />
               <VideoList videos={videos} jobs={jobs} finished={finished} onChanged={refresh} />
             </div>
-            <Chat chat={chat} connected={connected} send={sendChat} />
+            <Chat chat={chat} connected={connected} send={sendChat} notice={notice} />
           </div>
         </>
       )}

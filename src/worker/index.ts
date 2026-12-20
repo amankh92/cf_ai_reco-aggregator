@@ -1,5 +1,6 @@
 import { getAgentByName } from "agents";
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import type { Context, MiddlewareHandler } from "hono";
 import type { ItemType, VideoActionError } from "../shared/types";
 import { authenticate } from "./auth/access";
@@ -24,6 +25,14 @@ const requireUser: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next();
 };
 
+// API responses are per user: never cache them, never sniff them.
+app.use("/api/*", async (c, next) => {
+  await next();
+  c.header("Cache-Control", "no-store");
+  c.header("X-Content-Type-Options", "nosniff");
+});
+// Every API body is a small JSON object (notes are at most 2000 characters).
+app.use("/api/*", bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.json({ error: "too_large" }, 413) }));
 app.use("/api/*", requireUser);
 app.use("/agents/*", requireUser);
 

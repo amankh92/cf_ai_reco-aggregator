@@ -473,6 +473,7 @@ reco-aggregator/
 3. **Resolution**: TMDB, Open Library, Google Books, matching, lookup cache, fix-match UI.
 4. **Chat**: `PiHarness`, tools, streaming UI.
 5. **Hardening**: limits, retry UI, AI Gateway budgets, Vitest with the Workers pool.
+   Done: `DAILY_CHAT_LIMIT` (chat_turns table, v4) and `whenBusy: "reject"`; 16 KB API body limit; `no-store` and `nosniff` on API responses; CSP and security headers in `public/_headers`; read-only synced state for clients; Retry on failed videos; gateway rate limit and budget documented as dashboard steps. The Workers Vitest pool needs Vitest 4 (this repo: 5), so Worker-level checks are `scripts/smoke.mjs` against the dev server.
 
 ---
 

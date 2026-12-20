@@ -6,6 +6,8 @@ interface Props {
   chat: ChatView | null;
   connected: boolean;
   send: (frame: ChatClientFrame) => void;
+  /** A message for this tab only, such as the daily limit. */
+  notice: string | null;
 }
 
 const EXAMPLES = [
@@ -14,7 +16,7 @@ const EXAMPLES = [
   "Suggest shows similar to something I saved.",
 ];
 
-export function Chat({ chat, connected, send }: Props) {
+export function Chat({ chat, connected, send, notice }: Props) {
   const [draft, setDraft] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
   const busy = chat?.busy ?? false;
@@ -70,6 +72,11 @@ export function Chat({ chat, connected, send }: Props) {
               Try again
             </button>
           </div>
+        )}
+        {notice && (
+          <p className="msg msg-error" role="status">
+            {notice}
+          </p>
         )}
         <div ref={endRef} />
       </div>

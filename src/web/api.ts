@@ -10,7 +10,7 @@ import type {
 export class ApiError extends Error {
   constructor(
     readonly status: number,
-    readonly code: VideoActionError | "unauthorized" | "unknown",
+    readonly code: VideoActionError | "unauthorized" | "too_large" | "unknown",
   ) {
     super(code);
   }
@@ -56,6 +56,7 @@ const MESSAGES: Record<string, string> = {
   invalid_match: "That catalog entry cannot be used for this item.",
   catalog_unavailable: "The catalog search is not available right now. Try again later.",
   unauthorized: "Your session ended. Reload the page to sign in.",
+  too_large: "That request is too large.",
 };
 
 export function errorMessage(err: unknown): string {

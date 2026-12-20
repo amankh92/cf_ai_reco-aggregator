@@ -1,5 +1,5 @@
 import { createModels } from "@earendil-works/pi-ai/models";
-import { createRegistry, Harness } from "@earendil-works/pi-durable";
+import { ConversationBusy, createRegistry, Harness } from "@earendil-works/pi-durable";
 import { Agent, type AgentContext, type Connection, type WSMessage } from "agents";
 import { PiHarness } from "agents/harness/pi";
 import { createAI } from "agents/models/pi-ai";
@@ -123,7 +123,7 @@ export class UserAgent extends Agent<Env, UserState> {
     connection.send(JSON.stringify({ type: "chat", chat: this.chatView } satisfies ChatServerFrame));
   }
 
-  async onMessage(_connection: Connection, message: WSMessage): Promise<void> {
+  async onMessage(connection: Connection, message: WSMessage): Promise<void> {
     if (typeof message !== "string") return;
     let frame: ChatClientFrame;
     try {
@@ -137,8 +137,22 @@ export class UserAgent extends Agent<Env, UserState> {
       const text = typeof frame.text === "string" ? frame.text.trim().slice(0, MAX_CHAT_MESSAGE) : "";
       const id = typeof frame.id === "string" && /^[\w-]{8,64}$/.test(frame.id) ? frame.id : null;
       if (!text || !id) return;
-      // The client's id makes a resend after a reconnect one submission.
-      await session.submit(text, { operationId: `chat:${id}` });
+      const limit = Number(this.env.DAILY_CHAT_LIMIT) || 60;
+      if (this.store.chatTurnsSince(Date.now() - DAY_MS) >= limit) {
+        return this.notice(connection, `You reached today's limit of ${limit} chat messages. Try again tomorrow.`);
+      }
+      const operationId = `chat:${id}`;
+      try {
+        // The client's id makes a resend after a reconnect one submission.
+        // One answer at a time: a queued pile of messages would each cost a full run.
+        const receipt = await session.submit(text, { operationId, whenBusy: "reject" });
+        if (receipt.accepted) this.store.recordChatTurn(operationId, Date.now());
+      } catch (err) {
+        if (err instanceof ConversationBusy || (err as Error)?.name === "ConversationBusy") {
+          return this.notice(connection, "Wait for the current answer, or press Stop.");
+        }
+        throw err;
+      }
     } else if (frame.type === "chat_stop") {
       await session.abort();
     } else if (frame.type === "chat_retry") {
@@ -179,6 +193,10 @@ export class UserAgent extends Agent<Env, UserState> {
       this.chatFrameTimer = null;
       this.broadcastChat();
     }, CHAT_FRAME_MS);
+  }
+
+  private notice(connection: Connection, message: string): void {
+    connection.send(JSON.stringify({ type: "chat_notice", message } satisfies ChatServerFrame));
   }
 
   private broadcastChat(): void {

@@ -81,4 +81,12 @@ export const MIGRATIONS: readonly (readonly string[])[] = [
     `ALTER TABLE lookups ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0`,
     `CREATE INDEX lookups_by_item ON lookups(item_id)`,
   ],
+  // v4: one row per accepted chat message, for the daily chat limit.
+  [
+    `CREATE TABLE chat_turns (
+      operation_id TEXT PRIMARY KEY,
+      at INTEGER NOT NULL
+    )`,
+    `CREATE INDEX chat_turns_by_time ON chat_turns(at)`,
+  ],
 ];

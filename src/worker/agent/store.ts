@@ -180,6 +180,17 @@ export class VideoStore {
     return this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM runs WHERE started_at >= ?`, since).one().n;
   }
 
+  /** Chat messages accepted since `since` (ms). For the daily chat limit. */
+  chatTurnsSince(since: number): number {
+    return this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM chat_turns WHERE at >= ?`, since).one().n;
+  }
+
+  /** Record an accepted chat message once, and drop rows older than two days. */
+  recordChatTurn(operationId: string, now: number): void {
+    this.sql.exec(`INSERT OR IGNORE INTO chat_turns (operation_id, at) VALUES (?, ?)`, operationId, now);
+    this.sql.exec(`DELETE FROM chat_turns WHERE at < ?`, now - 2 * DAY);
+  }
+
   insertVideo(videoId: string, url: string, notes: string | null, now: number): void {
     this.sql.exec(
       `INSERT INTO videos (id, url, notes, status, submitted_at, updated_at) VALUES (?, ?, ?, 'queued', ?, ?)`,
