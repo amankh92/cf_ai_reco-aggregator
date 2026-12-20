@@ -1,6 +1,13 @@
 node_modules/
 dist/
 .wrangler/
-.dev.vars
 .DS_Store
 worker-configuration.d.ts
+
+# Local secrets: .dev.vars and any copy of it (editor swap files, backups).
+.dev.vars*
+!.dev.vars.example
+.env*
+*.swp
+*.swo
+*~
