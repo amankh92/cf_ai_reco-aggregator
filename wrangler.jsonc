@@ -5,10 +5,10 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
 
-  // Production must be reachable only through Cloudflare Access.
-  // Add your custom domain here, e.g.
-  // "routes": [{ "pattern": "reco.example.com", "custom_domain": true }],
-  "workers_dev": false,
+  // The workers.dev URL is the only way in. Protect it with Cloudflare Access:
+  // Worker → Settings → Domains & Routes → Enable Cloudflare Access.
+  // Preview URLs stay off, so there is only one URL to protect.
+  "workers_dev": true,
   "preview_urls": false,
 
   "assets": {
@@ -22,7 +22,8 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserAgent"] }],
 
   "vars": {
-    // From Zero Trust → Access → Applications → your app.
+    // Both values appear in the pop-up after "Enable Cloudflare Access".
+    // While they are placeholders, the Worker rejects every /api and /agents request.
     "ACCESS_TEAM_DOMAIN": "https://YOUR-TEAM.cloudflareaccess.com",
     "ACCESS_AUD": "YOUR-ACCESS-APPLICATION-AUD-TAG"
   },

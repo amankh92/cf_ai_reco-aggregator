@@ -89,14 +89,19 @@ Pages gives nothing extra here. Preview deployments exist on Workers too (previe
 
 ### Setup
 
-1. Put the Worker on a custom domain, for example `reco.<your-domain>`.
-2. In Zero Trust, add the One-time PIN identity provider.
-3. Create a self-hosted Access application for `reco.<your-domain>`.
+The demo runs on the `workers.dev` URL. No custom domain is needed.
+
+1. Set `workers_dev: true` and `preview_urls: false`, so there is only one URL to protect.
+2. After the first deploy: Worker → Settings → Domains & Routes → **Enable Cloudflare Access** on the `workers.dev` route.
+   The pop-up shows the AUD tag and the team domain. Put them in `ACCESS_AUD` and `ACCESS_TEAM_DOMAIN`, then deploy again.
+   Until then, the placeholder values make the Worker reject every `/api` and `/agents` request.
+3. In Zero Trust, add the One-time PIN identity provider.
+4. Manage Cloudflare Access on the Worker:
    - Policy: Allow, Include "Everyone" (any email that completes the PIN), or a list of emails or domains.
    - Login method: One-time PIN only. Turn on "instant auth" to skip the IdP picker.
    - Session duration: for example 30 days.
-4. Turn off `workers.dev` and preview URLs for production, or protect them with Access too.
-   Otherwise a request can reach the Worker without passing Access.
+
+A custom domain can replace `workers.dev` later: add a route, protect that hostname with Access, and set `workers_dev: false`.
 
 ### In the Worker
 
@@ -388,8 +393,7 @@ Each `/api/*` handler calls an RPC method on the caller's `UserAgent`.
   "main": "src/index.ts",
   "compatibility_date": "2026-12-20",
   "compatibility_flags": ["nodejs_compat"],
-  "routes": [{ "pattern": "reco.<your-domain>", "custom_domain": true }],
-  "workers_dev": false,
+  "workers_dev": true,          // protected by one-click Cloudflare Access
   "preview_urls": false,
   "assets": {
     "directory": "./web/dist",

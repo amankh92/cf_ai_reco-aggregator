@@ -32,21 +32,25 @@ npm run typecheck  # generates worker-configuration.d.ts, then runs tsc
 npm run build
 ```
 
-## Cloudflare Access setup (before the first deploy)
+## Deploy and Cloudflare Access setup
 
-1. Add a custom domain route to `wrangler.jsonc` (see the comment there). `workers_dev` and `preview_urls` are off, so the custom domain is the only way in.
-2. Zero Trust → Settings → Authentication → add the **One-time PIN** login method.
-3. Zero Trust → Access → Applications → add a **self-hosted** application for the custom domain.
-   - Policy: Allow, Include "Everyone" (or a list of emails).
+The app runs on its `workers.dev` URL, protected by Cloudflare Access. No custom domain is needed.
+
+1. Deploy once:
+   ```sh
+   npm run deploy
+   ```
+   The URL is live now, but the Access values in `wrangler.jsonc` are placeholders.
+   The Worker rejects every `/api` and `/agents` request with 401 until step 3. Only the empty SPA page loads.
+2. Dashboard → Workers & Pages → `reco-aggregator` → Settings → Domains & Routes → **Enable Cloudflare Access** on the `workers.dev` route.
+3. Copy the AUD tag and the team domain from the pop-up into `ACCESS_AUD` and `ACCESS_TEAM_DOMAIN` in `wrangler.jsonc`. Deploy again.
+4. Zero Trust → Settings → Authentication → add the **One-time PIN** login method.
+5. On the Worker, open **Manage Cloudflare Access**:
+   - Policy: Allow, Include "Everyone" (or a list of emails). The default may allow only your Cloudflare account emails.
    - Login methods: One-time PIN only. Turn on instant auth.
-4. Copy the team domain and the application's AUD tag into `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` in `wrangler.jsonc`.
-5. Keep the account on the Zero Trust Free plan (50 seats) and leave "User seat expiration" off. That gives a hard limit of 50 users.
+6. Keep the account on the Zero Trust Free plan (50 seats) and leave "User seat expiration" off. That gives a hard limit of 50 users.
 
-Then deploy:
-
-```sh
-npm run deploy
-```
+To move to a custom domain later, add a route in `wrangler.jsonc`, protect that hostname with Access, and set `workers_dev` to `false`. No code changes.
 
 ## Notes
 

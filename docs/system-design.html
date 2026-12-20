@@ -231,7 +231,7 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--org);outline-offset
     <div class="grid2" style="margin-top:28px">
       <div>
         <h3>Must do</h3>
-        <p>Turn off <code>workers.dev</code> and preview URLs, or put them behind Access too. Otherwise a request can reach the Worker without a login. The Worker still verifies every JWT, so a missing or forged header gets a 401.</p>
+        <p>The app runs on its <code>workers.dev</code> URL. Enable Cloudflare Access on that route in one click, and keep preview URLs off so there is only one URL to protect. The Worker still verifies every JWT, so a missing or forged header gets a 401. No custom domain is needed.</p>
       </div>
       <div>
         <h3>Hard limit: 50 users</h3>
@@ -417,8 +417,7 @@ CREATE TABLE lookups (          -- catalog match cache
   "main": "src/index.ts",
   "compatibility_date": "2026-12-20",
   "compatibility_flags": ["nodejs_compat"],
-  "routes": [{ "pattern": "reco.example.com", "custom_domain": true }],
-  "workers_dev": false,
+  "workers_dev": true,     // protected by one-click Access
   "preview_urls": false,
   "assets": {
     "directory": "./web/dist",
@@ -500,7 +499,7 @@ const dec=[
 $('dec').innerHTML=dec.map(([t,n,w,a])=>'<li><div><b>'+esc(t)+'</b>'+(n?'<span class="new">changed</span>':'')+'</div><div>'+esc(w)+(a?'<small>'+esc(a)+'</small>':'')+'</div></li>').join('');
 
 const auth=[
- ['Open the app','The user opens reco.example.com.'],
+ ['Open the app','The user opens the workers.dev URL.'],
  ['Enter email','Access shows its login page and emails a PIN.'],
  ['Enter PIN','Access sets the CF_Authorization cookie for the session length.'],
  ['Request','Access adds the Cf-Access-Jwt-Assertion header to each request.'],
