@@ -1,7 +1,8 @@
 import { useAgent } from "agents/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { JobProgress, Profile, UserState, VideoSummary } from "../shared/types";
+import type { ChatClientFrame, ChatServerFrame, ChatView, JobProgress, Profile, UserState, VideoSummary } from "../shared/types";
 import { api, errorMessage } from "./api";
+import { Chat } from "./Chat";
 import { SubmitForm } from "./SubmitForm";
 import { VideoList } from "./VideoList";
 
@@ -16,6 +17,8 @@ export function App() {
   // Bumped when a job finishes, so open detail views reload.
   const [finished, setFinished] = useState(0);
   const seenTerminal = useRef(new Map<string, number>());
+  const [chat, setChat] = useState<ChatView | null>(null);
+  const [connected, setConnected] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -33,9 +36,20 @@ export function App() {
 
   // The server picks the instance from the Access JWT. basePath skips the
   // default /agents/:class/:name URL.
-  useAgent<UserState>({
+  const agent = useAgent<UserState>({
     agent: "user-agent",
     basePath: "agents/me",
+    onOpen: () => setConnected(true),
+    onClose: () => setConnected(false),
+    onMessage: (event: MessageEvent) => {
+      if (typeof event.data !== "string") return;
+      try {
+        const frame = JSON.parse(event.data) as Partial<ChatServerFrame>;
+        if (frame.type === "chat" && frame.chat) setChat(frame.chat);
+      } catch {
+        // Not a chat frame.
+      }
+    },
     onStateUpdate: (state) => {
       setJobs(state.jobs);
       // Reload the list once per finished job.
@@ -52,6 +66,8 @@ export function App() {
       }
     },
   });
+
+  const sendChat = useCallback((frame: ChatClientFrame) => agent.send(JSON.stringify(frame)), [agent]);
 
   const onSubmitted = (video: VideoSummary) => {
     setVideos((list) => [video, ...list.filter((v) => v.id !== video.id)]);
@@ -73,8 +89,13 @@ export function App() {
       {load.kind === "error" && <p role="alert">{load.message}</p>}
       {load.kind === "ready" && (
         <>
-          <SubmitForm onSubmitted={onSubmitted} />
-          <VideoList videos={videos} jobs={jobs} finished={finished} onChanged={refresh} />
+          <div className="layout">
+            <div className="library-col">
+              <SubmitForm onSubmitted={onSubmitted} />
+              <VideoList videos={videos} jobs={jobs} finished={finished} onChanged={refresh} />
+            </div>
+            <Chat chat={chat} connected={connected} send={sendChat} />
+          </div>
         </>
       )}
 

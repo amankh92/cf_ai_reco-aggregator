@@ -132,9 +132,11 @@ export class VideoPipeline extends AgentWorkflow<UserAgent, PipelineParams, Pipe
     }
 
     await this.reportProgress({ videoId, stage: "saving" });
-    const saved = await step.do("save", () =>
-      this.agent.saveVideoResults(videoId, this.workflowId, extraction, catalog),
-    );
+    const saved = await step.do("save", async () => {
+      // Return a plain object: the RPC result is a stub with a dispose method.
+      const result = await this.agent.saveVideoResults(videoId, this.workflowId, extraction, catalog);
+      return { items: result.items };
+    });
 
     const stage: JobStage = extraction.isReco ? "done" : "not_reco";
     await this.reportProgress({ videoId, stage, total: saved.items });

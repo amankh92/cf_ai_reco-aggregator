@@ -74,3 +74,23 @@ export async function openLibraryWork(workId: string, fetchFn: typeof fetch = fe
   const found = await searchOpenLibrary({ q: `key:/works/${workId}` }, fetchFn);
   return found.find((c) => c.sourceId === workId) ?? null;
 }
+
+/** Popular works that share a subject, most editions first. */
+export async function openLibraryBySubject(subject: string, fetchFn: typeof fetch = fetch): Promise<Candidate[]> {
+  const url = new URL(`${API}/search.json`);
+  url.searchParams.set("subject", subject);
+  url.searchParams.set("sort", "editions");
+  url.searchParams.set("limit", "15");
+  url.searchParams.set("fields", "key,title,author_name,first_publish_year,cover_i,edition_count");
+  const body = await getJson<{ docs?: SearchDoc[] }>(url, init, fetchFn);
+  return (body.docs ?? []).map((d) => ({
+    source: "ol" as const,
+    sourceId: d.key.replace("/works/", ""),
+    type: "book" as const,
+    title: d.title ?? "",
+    year: d.first_publish_year ?? null,
+    creators: d.author_name ?? [],
+    imageUrl: cover(d.cover_i),
+    popularity: d.edition_count ?? 0,
+  }));
+}

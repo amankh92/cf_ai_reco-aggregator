@@ -95,3 +95,24 @@ export async function tmdbDetails(
     source: "tmdb",
   };
 }
+
+/** TMDB's recommendations for a movie or show. */
+export async function tmdbRecommendations(
+  type: Exclude<ItemType, "book">,
+  id: string,
+  credential: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<Candidate[]> {
+  const { url, init } = authed(`/${type}/${encodeURIComponent(id)}/recommendations`, credential, { page: "1" });
+  const body = await getJson<SearchResult>(url, init, fetchFn);
+  return (body.results ?? []).map((r) => ({
+    source: "tmdb" as const,
+    sourceId: String(r.id),
+    type,
+    title: r.title ?? r.name ?? "",
+    year: yearOf(type === "movie" ? r.release_date : r.first_air_date),
+    creators: [],
+    imageUrl: r.poster_path ? `${IMG}${r.poster_path}` : null,
+    hint: r.overview?.trim().slice(0, 200) || undefined,
+  }));
+}

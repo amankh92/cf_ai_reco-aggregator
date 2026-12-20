@@ -97,3 +97,44 @@ export type VideoActionError =
   | "busy"
   | "invalid_match"
   | "catalog_unavailable";
+
+// ---- Chat ------------------------------------------------------------------
+
+export interface ChatToolCall {
+  id: string;
+  name: string;
+  /** Short argument summary, e.g. the search query. */
+  summary: string;
+  status: "running" | "done" | "error";
+}
+
+export interface ChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  /** Markdown for the assistant, plain text for the user. */
+  text: string;
+  tools: ChatToolCall[];
+  streaming?: boolean;
+}
+
+/** The chat as the browser shows it. The server sends a fresh one on each change. */
+export interface ChatView {
+  messages: ChatMessage[];
+  busy: boolean;
+  /** Why the last run ended without an answer, if it did. */
+  error: string | null;
+  /** A retry of the model request is waiting. */
+  retrying: boolean;
+}
+
+/** Browser → server chat frames over the agent WebSocket. */
+export type ChatClientFrame =
+  | { type: "chat_send"; id: string; text: string }
+  | { type: "chat_stop" }
+  | { type: "chat_retry" };
+
+/** Server → browser chat frame. */
+export interface ChatServerFrame {
+  type: "chat";
+  chat: ChatView;
+}

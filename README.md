@@ -10,7 +10,8 @@ Design: [`docs/DESIGN.md`](docs/DESIGN.md).
 - **Phase 1 (skeleton):** Worker with Static Assets and Hono routes, Access JWT middleware (fails closed), `UserAgent` Durable Object per email with SQLite schema, `/agents/me` WebSocket.
 - **Phase 2 (pipeline):** submit a YouTube link with optional notes → `VideoPipeline` Workflow → YouTube metadata → one Gemini Helium call that decides and extracts → results saved in the user's SQLite. Live progress over the agent WebSocket. Notes editing and re-analyze. Daily run limit.
 - **Phase 3 (catalog matching):** each extracted item is matched against TMDB (movies, TV), Open Library and Google Books (books), with a lookup cache in the user's SQLite and a short Gemini pick for unclear scores. Posters, catalog links, "Find match" / "Wrong match?" to fix a match by hand, TMDB attribution.
-- Next: Phase 4 (chat agent).
+- **Phase 4 (chat agent):** a Pi harness (`agents/harness/pi`, pi-durable 1.10) inside each user's `UserAgent`, on the same SQLite. Gemini Helium through AI Gateway with the binding (the gateway holds the key). Ten tools for agentic full-text search, filters, stats, details with timestamped citations, discover (TMDB, Open Library), and updates. Chat panel over the agent WebSocket with streaming, tool steps, Stop and Try again.
+- Next: Phase 5 (hardening).
 
 ## Local development
 

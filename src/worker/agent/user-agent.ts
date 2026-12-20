@@ -1,5 +1,12 @@
-import { Agent } from "agents";
+import { createModels } from "@earendil-works/pi-ai/models";
+import { createRegistry, Harness } from "@earendil-works/pi-durable";
+import { Agent, type AgentContext, type Connection, type WSMessage } from "agents";
+import { PiHarness } from "agents/harness/pi";
+import { createAI } from "agents/models/pi-ai";
 import type {
+  ChatClientFrame,
+  ChatServerFrame,
+  ChatView,
   JobProgress,
   Profile,
   UserState,
@@ -7,11 +14,16 @@ import type {
   VideoDetail,
   VideoSummary,
 } from "../../shared/types";
+import { CHAT_PROVIDER_ID, chatProvider } from "../chat/model";
+import { createChatExtension } from "../chat/tools";
+import { projectChat, type ViewLike } from "../chat/view";
 import type { Extraction } from "../pipeline/gemini";
 import { rawItemId } from "../pipeline/normalize";
 import type { PipelineParams, PipelineProgress } from "../pipeline/workflow";
 import { parseYouTubeId, watchUrl } from "../pipeline/youtube";
+import type { CatalogDeps } from "../resolve/resolver";
 import type { ResolvedItem } from "../resolve/types";
+import { Library } from "./library";
 import { VideoStore, type LookupResult, type Sql, type VideoMeta } from "./store";
 
 export type ActionResult<T> = { ok: true; value: T } | { ok: false; error: VideoActionError };
@@ -21,6 +33,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const TERMINAL = new Set(["done", "not_reco", "failed"]);
 /** Finished jobs stay in the synced state this long, so open tabs see the result. */
 const JOB_TTL_MS = 10 * 60 * 1000;
+const MAX_CHAT_MESSAGE = 4000;
+/** At most one chat frame per this many ms while an answer streams. */
+const CHAT_FRAME_MS = 80;
 
 function cleanNotes(notes: unknown): { ok: true; value: string | null } | { ok: false } {
   if (notes === undefined || notes === null) return { ok: true, value: null };
@@ -40,9 +55,139 @@ export class UserAgent extends Agent<Env, UserState> {
   private readonly store = new VideoStore(this.ctx.storage.sql as unknown as Sql, (fn) =>
     this.ctx.storage.transactionSync(fn),
   );
+  private readonly library = new Library(this.ctx.storage.sql as unknown as Sql);
+
+  // ---- Chat: Pi harness over this object's SQLite ---------------------------
+
+  /** Through AI Gateway with the binding: the gateway holds the Gemini key. */
+  private readonly ai = createAI({ binding: this.env.AI, id: this.env.AI_GATEWAY_ID || "default" });
+  /** One registry per object, never module scope (Pi keeps a Harness subscribed to it). */
+  private readonly registry = createRegistry();
+  readonly harness = new PiHarness({
+    harness: ({ storage, context, instrument }) => {
+      const models = createModels();
+      models.setProvider(chatProvider(this.ai, this.env.CHAT_MODEL));
+      return Harness.open(
+        storage,
+        instrument({ models, registry: this.registry, settings: { afterFailedRun: "withdraw", retry: { maxRetries: 2 } } }),
+        context,
+      );
+    },
+    defaults: {
+      model: { provider: CHAT_PROVIDER_ID, id: this.env.CHAT_MODEL },
+      thinkingLevel: "low",
+      maxTurns: 12,
+    },
+    agentName: "reco-chat",
+  });
+
+  private chatWatch: Promise<void> | null = null;
+  private chatView: ChatView = { messages: [], busy: false, error: null, retrying: false };
+  private chatFrameTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(ctx: AgentContext, env: Env) {
+    super(ctx, env);
+    this.registry.install(
+      createChatExtension({
+        library: this.library,
+        catalog: () => this.catalogDeps(),
+        updateVideoNotes: async (videoId, notes) => {
+          const r = await this.updateVideoNotes(videoId, notes);
+          return r.ok ? { ok: true } : { ok: false, error: r.error };
+        },
+        submitVideo: async (url, notes) => {
+          const r = await this.submitVideo(url, notes);
+          return r.ok ? { ok: true, status: r.value.status, title: r.value.title } : { ok: false, error: r.error };
+        },
+      }),
+    );
+    this.lifecycle.use(this.harness);
+  }
 
   async onStart(): Promise<void> {
     this.store.migrate();
+    // A run may resume after an eviction; open tabs need its progress.
+    for (const _ of this.getConnections()) {
+      void this.ensureChatWatch();
+      break;
+    }
+  }
+
+  /** Only the server changes the synced state. Clients get it read-only. */
+  validateStateChange(_next: UserState, source: Connection | "server"): void {
+    if (source !== "server") throw new Error("State is read-only for clients.");
+  }
+
+  async onConnect(connection: Connection): Promise<void> {
+    await this.ensureChatWatch();
+    connection.send(JSON.stringify({ type: "chat", chat: this.chatView } satisfies ChatServerFrame));
+  }
+
+  async onMessage(_connection: Connection, message: WSMessage): Promise<void> {
+    if (typeof message !== "string") return;
+    let frame: ChatClientFrame;
+    try {
+      frame = JSON.parse(message) as ChatClientFrame;
+    } catch {
+      return;
+    }
+    await this.ensureChatWatch();
+    const session = this.harness.session();
+    if (frame.type === "chat_send") {
+      const text = typeof frame.text === "string" ? frame.text.trim().slice(0, MAX_CHAT_MESSAGE) : "";
+      const id = typeof frame.id === "string" && /^[\w-]{8,64}$/.test(frame.id) ? frame.id : null;
+      if (!text || !id) return;
+      // The client's id makes a resend after a reconnect one submission.
+      await session.submit(text, { operationId: `chat:${id}` });
+    } else if (frame.type === "chat_stop") {
+      await session.abort();
+    } else if (frame.type === "chat_retry") {
+      if (!(await session.busy())) await session.continue().catch(() => undefined);
+    }
+  }
+
+  /** One watch per object. It ends with the object; the next connect or message starts it again. */
+  private ensureChatWatch(): Promise<void> {
+    this.chatWatch ??= (async () => {
+      try {
+        const watch = await this.harness.session().watch({ min: 40 });
+        this.publishChat(watch.value as unknown as ViewLike, true);
+        watch.start(async (call) => {
+          if (call.kind === "value") this.publishChat(call.value as unknown as ViewLike, false);
+        });
+        void watch.closed.then(() => {
+          this.chatWatch = null;
+        });
+      } catch (err) {
+        this.chatWatch = null;
+        console.error("chat watch failed", err);
+      }
+    })();
+    return this.chatWatch;
+  }
+
+  /** Project pi's view and broadcast it, at most once per CHAT_FRAME_MS while streaming. */
+  private publishChat(view: ViewLike, now: boolean): void {
+    this.chatView = projectChat(view);
+    if (now || !this.chatView.busy) {
+      if (this.chatFrameTimer) clearTimeout(this.chatFrameTimer);
+      this.chatFrameTimer = null;
+      this.broadcastChat();
+      return;
+    }
+    this.chatFrameTimer ??= setTimeout(() => {
+      this.chatFrameTimer = null;
+      this.broadcastChat();
+    }, CHAT_FRAME_MS);
+  }
+
+  private broadcastChat(): void {
+    this.broadcast(JSON.stringify({ type: "chat", chat: this.chatView } satisfies ChatServerFrame));
+  }
+
+  private catalogDeps(): CatalogDeps {
+    const secrets = this.env as Env & { TMDB_API_KEY?: string; GOOGLE_BOOKS_API_KEY?: string };
+    return { tmdbKey: secrets.TMDB_API_KEY || undefined, googleBooksKey: secrets.GOOGLE_BOOKS_API_KEY || undefined };
   }
 
   // ---- RPC from the Worker -------------------------------------------------

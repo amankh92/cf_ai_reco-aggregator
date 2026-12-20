@@ -361,6 +361,16 @@ Tools run SQL inside this DO only. The model never receives raw SQL access. A us
 
 System prompt (Pi registry `preamble` section): answer only from tool results; cite the video and timestamp; say so when nothing matches.
 
+Implementation notes (Phase 4):
+- Pi packages pinned at 1.10.0 (`pi-durable`, `pi-ai`, `pi-schema`, `chord`), `agents` pinned at 0.37.1. Roll forward only: a newer Pi can store data an older one cannot read.
+- pi-ai 1.10 does not list `gemini-helium`, and agents resolves `google/` ids only for `gemini-<number>…`. `src/worker/chat/model.ts` builds a model object from the Gemini 3.8 Flash entry with Google's model card limits (version 3.0, 1,048,576 in, 65,536 out, thinking) and lists it in a small provider (`reco`), so sessions find it by `{ provider: "reco", modelId: CHAT_MODEL }`. It streams through agents' Cloudflare provider: the binding's fetch to AI Gateway's `google-ai-studio` path, so the gateway's stored key is used and the Worker needs no token for chat.
+- Transport changed from the sketch above: the server projects Pi's view into a small `ChatView` (`src/worker/chat/view.ts`) and broadcasts it as `{ type: "chat", chat }` over the agent WebSocket, at most every 80 ms while streaming. The browser does not apply Chord ops, so Pi's formats stay on the server. Client frames: `chat_send { id, text }` (operation id `chat:<id>`, so a resend is one submission), `chat_stop`, `chat_retry`.
+- One watch per object, started on connect, on a chat message, and on startup when tabs are connected. It ends with the object.
+- Clients cannot change the synced state (`validateStateChange` refuses non-server changes).
+- `submit_video` is `replay: "unsafe"`; every other tool is replay-safe. Tool errors are logged as `chat tool error:`.
+- Settings: `thinkingLevel: low`, `maxTurns: 12`, `afterFailedRun: withdraw`, 2 model retries.
+- Gemini free tier: each tool round is one model request, so a chat turn costs several. The free AI Studio quota runs out fast; the chat shows Google's quota error and a "Try again" button.
+
 ---
 
 ## 9. Live progress
@@ -390,7 +400,7 @@ The UI shows one status line per video, updated at each workflow step:
 | PATCH | `/api/items/:id` | Update status, rating, note |
 | GET | `/api/catalog/search?type=&q=` | Catalog candidates for the fix-match panel |
 | POST | `/api/items/:id/resolve` | Fix an unresolved or wrong match: `{ source, sourceId, type }` or `{ none: true }` |
-| WS | `/agents/me` | Progress state + chat |
+| WS | `/agents/me` | Progress state + chat (`chat_send`, `chat_stop`, `chat_retry` → `{ type: "chat", chat }`) |
 
 Each `/api/*` handler calls an RPC method on the caller's `UserAgent`.
 

@@ -19,6 +19,11 @@ export interface ResolvedItem {
   source: CatalogSource;
 }
 
+/** The library id of a catalog candidate: tmdb:movie:603, ol:OL82563W, gb:abc. */
+export function libraryIdOf(c: Pick<Candidate, "source" | "sourceId" | "type">): string {
+  return c.source === "tmdb" ? `tmdb:${c.type}:${c.sourceId}` : `${c.source}:${c.sourceId}`;
+}
+
 /** The public catalog page for a library id, or null for an unmatched (raw:) item. */
 export function catalogUrl(id: string): string | null {
   const [source, a, b] = id.split(":");
