@@ -1,9 +1,28 @@
-# Copy to .dev.vars for local development. Never set this in production.
-# The Worker uses this email only when the request host is localhost or 127.0.0.1.
+# Local development values. Copy to .dev.vars and fill in.
+# .dev.vars is git-ignored. Never commit real keys.
+# Production uses: npx wrangler secret put <NAME>
+
+# ---- Auth (local only) ----------------------------------------------------
+# Access does not run locally. The Worker uses this email only when the
+# request host is localhost or 127.0.0.1. Never set it in production.
 DEV_AUTH_EMAIL=you@example.com
 
-# Pipeline secrets (production: wrangler secret put <NAME>)
+# ---- Phase 2: pipeline ----------------------------------------------------
+# Google Cloud Console → APIs & Services → enable "YouTube Data API v3"
+# → Credentials → Create credentials → API key.
 YOUTUBE_API_KEY=
+
+# Google AI Studio → https://aistudio.google.com/apikey → Create API key.
 GEMINI_API_KEY=
-# Only when the AI Gateway has authentication on:
-# AI_GATEWAY_TOKEN=
+
+# Only when the AI Gateway has authentication on. Leave empty locally:
+# with AI_GATEWAY_ID empty in wrangler.jsonc, the Worker calls Gemini directly.
+AI_GATEWAY_TOKEN=
+
+# ---- Phase 3: catalog matching --------------------------------------------
+# themoviedb.org → Settings → API → "API Read Access Token" (not the v3 key).
+TMDB_API_KEY=
+
+# Optional. Same Google Cloud project: enable "Books API" and allow it on the
+# key above. The same key value works here.
+GOOGLE_BOOKS_API_KEY=
