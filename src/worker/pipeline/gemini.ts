@@ -226,7 +226,16 @@ export interface GeminiConfig {
 interface GeminiResponse {
   candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string }[];
   promptFeedback?: { blockReason?: string };
-  error?: { message?: string; status?: string };
+  /** Google returns an object. AI Gateway returns a list of { code, message }. */
+  error?: { message?: string; status?: string } | { code?: number; message?: string }[];
+}
+
+/** The error text from a Google or an AI Gateway error body. */
+function errorDetail(payload: GeminiResponse): string {
+  const err = payload.error;
+  const message = Array.isArray(err) ? err[0]?.message : err?.message;
+  const source = Array.isArray(err) ? "AI Gateway: " : "";
+  return message ? `${source}${message}`.slice(0, 300) : "";
 }
 
 /** Call generateContent and return the parsed extraction. */
@@ -244,7 +253,7 @@ export async function callGemini(
   const payload = (await res.json().catch(() => ({}))) as GeminiResponse;
 
   if (!res.ok) {
-    const detail = payload.error?.message?.slice(0, 300) ?? "";
+    const detail = errorDetail(payload);
     if (res.status === 429 || res.status >= 500) {
       throw new Error(`Gemini returned ${res.status}. ${detail}`);
     }

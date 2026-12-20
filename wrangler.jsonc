@@ -37,7 +37,7 @@
     // Gemini model for video extraction (Gemini API model id).
     "VIDEO_MODEL": "gemini-helium",
     // AI Gateway name. Empty = call the Gemini API directly (fine for local dev).
-    "AI_GATEWAY_ID": "",
+    "AI_GATEWAY_ID": "reco",
     // Pipeline limits.
     "MAX_VIDEO_SECONDS": "10800",
     "CLIP_SECONDS": "2700",

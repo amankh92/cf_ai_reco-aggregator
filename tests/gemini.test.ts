@@ -120,6 +120,13 @@ describe("callGemini", () => {
     }
   });
 
+  it("shows the AI Gateway error message", async () => {
+    const body = { success: false, error: [{ code: 2009, message: "Unauthorized" }] };
+    const err = await callGemini({}, config, response(401, body)).catch((e) => e);
+    expect(err).toBeInstanceOf(PermanentError);
+    expect(err.message).toBe("Gemini could not analyze this video (401). AI Gateway: Unauthorized");
+  });
+
   it("treats a blocked prompt as permanent", async () => {
     await expect(callGemini({}, config, response(200, { promptFeedback: { blockReason: "SAFETY" } }))).rejects.toBeInstanceOf(PermanentError);
   });
