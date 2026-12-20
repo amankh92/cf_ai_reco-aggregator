@@ -31,8 +31,8 @@
   "vars": {
     // Both values appear in the pop-up after "Enable Cloudflare Access".
     // While they are placeholders, the Worker rejects every /api and /agents request.
-    "ACCESS_TEAM_DOMAIN": "https://YOUR-TEAM.cloudflareaccess.com",
-    "ACCESS_AUD": "YOUR-ACCESS-APPLICATION-AUD-TAG",
+    "ACCESS_TEAM_DOMAIN": "https://gentle-forest-0e08.cloudflareaccess.com",
+    "ACCESS_AUD": "d688686c5e59ed5102a5a52f14cef949eca512aa69ba7d607ac616c52b5d5a07",
 
     // Gemini model for video extraction (Gemini API model id).
     "VIDEO_MODEL": "gemini-helium",
