@@ -185,9 +185,11 @@ CREATE TABLE IF NOT EXISTS mentions (
 );
 
 CREATE VIRTUAL TABLE IF NOT EXISTS items_fts USING fts5(
-  title, creators, genres, synopsis, context,
-  content='', tokenize='porter unicode61'
+  item_id UNINDEXED, title, creators, genres, synopsis, context,
+  tokenize='porter unicode61'
 );
+-- A normal FTS5 table, not contentless: a contentless table cannot replace rows,
+-- and rows change when an item, a mention or a video's notes change.
 -- Rebuild the item's FTS row on each item, mention or notes write.
 -- context = all mention quotes + notes of the videos that mention the item.
 

@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2024"],
+    "types": ["node"],
+    "tsBuildInfoFile": "node_modules/.tmp/node.tsbuildinfo"
+  },
+  "include": ["vite.config.ts", "vitest.config.ts", "tests", "src/worker/auth"]
+}

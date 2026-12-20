@@ -1,0 +1,69 @@
+/**
+ * SQLite schema for one user's UserAgent Durable Object.
+ * Each entry is one migration. Never edit a shipped entry: add a new one.
+ * Pi keeps its own tables (prefix `pi_`) in the same database.
+ */
+export const MIGRATIONS: readonly (readonly string[])[] = [
+  // v1
+  [
+    `CREATE TABLE videos (
+      id TEXT PRIMARY KEY,
+      url TEXT NOT NULL,
+      notes TEXT,
+      title TEXT,
+      channel TEXT,
+      duration_sec INTEGER,
+      status TEXT NOT NULL,
+      is_reco INTEGER,
+      domains TEXT,
+      reason TEXT,
+      fail_reason TEXT,
+      workflow_id TEXT,
+      submitted_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    )`,
+    `CREATE TABLE items (
+      id TEXT PRIMARY KEY,
+      type TEXT NOT NULL,
+      title TEXT NOT NULL,
+      year INTEGER,
+      creators TEXT,
+      genres TEXT,
+      synopsis TEXT,
+      image_url TEXT,
+      external_ids TEXT,
+      resolved INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'saved',
+      rating INTEGER,
+      note TEXT,
+      added_at INTEGER NOT NULL
+    )`,
+    `CREATE TABLE mentions (
+      item_id TEXT NOT NULL REFERENCES items(id),
+      video_id TEXT NOT NULL REFERENCES videos(id),
+      timestamp_sec INTEGER,
+      rank INTEGER,
+      sentiment TEXT NOT NULL,
+      quote TEXT,
+      PRIMARY KEY (item_id, video_id)
+    )`,
+    `CREATE INDEX mentions_by_video ON mentions(video_id)`,
+    // A normal (not contentless) FTS5 table, so rows can be replaced when an
+    // item, a mention or a video's notes change. The data per user is small.
+    `CREATE VIRTUAL TABLE items_fts USING fts5(
+      item_id UNINDEXED,
+      title,
+      creators,
+      genres,
+      synopsis,
+      context,
+      tokenize = 'porter unicode61'
+    )`,
+    `CREATE TABLE lookups (
+      key TEXT PRIMARY KEY,
+      item_id TEXT,
+      payload TEXT,
+      created_at INTEGER NOT NULL
+    )`,
+  ],
+];

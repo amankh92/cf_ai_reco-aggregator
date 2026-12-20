@@ -1,0 +1,16 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#ffffff, #0b1726);
+  --ink: light-dark(#10223a, #e6eef6);
+  --line: light-dark(#d3e2ee, #26405c);
+  font: 16px/1.5 system-ui, sans-serif;
+}
+body { margin: 0; background: var(--bg); color: var(--ink); }
+main { max-width: 960px; margin: 0 auto; padding: 24px 16px; }
+header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+h1 { font-size: 28px; margin: 0; }
+nav { display: flex; gap: 16px; align-items: center; }
+a { color: inherit; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 24px; }
+dt { font-weight: 600; }
+dd { margin: 0; }

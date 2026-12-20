@@ -1,0 +1,32 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "reco-aggregator",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // Production must be reachable only through Cloudflare Access.
+  // Add your custom domain here, e.g.
+  // "routes": [{ "pattern": "reco.example.com", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/agents/*"]
+  },
+
+  "durable_objects": {
+    "bindings": [{ "name": "UserAgent", "class_name": "UserAgent" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserAgent"] }],
+
+  "vars": {
+    // From Zero Trust → Access → Applications → your app.
+    "ACCESS_TEAM_DOMAIN": "https://YOUR-TEAM.cloudflareaccess.com",
+    "ACCESS_AUD": "YOUR-ACCESS-APPLICATION-AUD-TAG"
+  },
+
+  "observability": { "enabled": true },
+  "upload_source_maps": true
+}
