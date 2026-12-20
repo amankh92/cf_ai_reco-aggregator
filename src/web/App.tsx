@@ -108,12 +108,14 @@ export function App() {
       )}
 
       <footer>
-        <p>
-          Movie and TV data and images from{" "}
+        <p className="tmdb">
           <a href="https://www.themoviedb.org/" target="_blank" rel="noreferrer">
-            TMDB
+            <img src="/tmdb-logo.svg" alt="TMDB" width="91" height="12" />
           </a>
-          . This product uses the TMDB API but is not endorsed or certified by TMDB.
+          <span>
+            Movie and TV data and images from TMDB. This product uses the TMDB API but is not endorsed or certified by
+            TMDB.
+          </span>
         </p>
         <p>
           Book data from{" "}

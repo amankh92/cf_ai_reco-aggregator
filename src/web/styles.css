@@ -74,3 +74,5 @@ main { max-width: 1280px; }
 .chat-input { display: flex; gap: 8px; align-items: flex-end; margin-top: 8px; }
 .chat-input textarea { flex: 1; resize: vertical; }
 code { font-size: 0.9em; padding: 0 3px; border-radius: 3px; background: light-dark(#eef2f6, #1a2c40); }
+footer .tmdb { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+footer .tmdb img { display: block; height: 12px; width: auto; }
