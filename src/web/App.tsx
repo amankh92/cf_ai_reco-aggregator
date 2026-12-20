@@ -77,6 +77,23 @@ export function App() {
           <VideoList videos={videos} jobs={jobs} finished={finished} onChanged={refresh} />
         </>
       )}
+
+      <footer>
+        <p>
+          Movie and TV data and images from{" "}
+          <a href="https://www.themoviedb.org/" target="_blank" rel="noreferrer">
+            TMDB
+          </a>
+          . This product uses the TMDB API but is not endorsed or certified by TMDB.
+        </p>
+        <p>
+          Book data from{" "}
+          <a href="https://openlibrary.org/" target="_blank" rel="noreferrer">
+            Open Library
+          </a>{" "}
+          and Google Books.
+        </p>
+      </footer>
     </main>
   );
 }

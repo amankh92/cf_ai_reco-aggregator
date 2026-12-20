@@ -315,6 +315,16 @@ Matching:
 Lookup cache: the `lookups` table in the user's SQLite. The resolve step asks the user's agent over RPC before it calls a catalog.
 Send a descriptive `User-Agent` to Open Library. Show TMDB attribution in the UI.
 
+Implementation notes (Phase 3):
+- Cache key: `type:normalized title:year hint:creator last name`. Matches are reused for 90 days, misses for 7 days. A row the user fixed by hand is `pinned` and never expires or gets overwritten by a run.
+- Steps `resolve-<n>` run 3 at a time. A step that still fails after its retries leaves the item unmatched; it never fails the video.
+- A weak movie match also searches TV (and the reverse), because Gemini can mix them up. A book stays a book.
+- Google Books is only a fallback. Its errors (often 429 without `GOOGLE_BOOKS_API_KEY`) give no candidates and no retry.
+- Near-equal scores (within 0.02) go to the entry with more editions, so a main work beats a one-edition duplicate. Inverted catalog titles ("X, The") score as the same title.
+- The shown title keeps the video's spelling when it is the same title. Book creators are cut to the work's author count, because search results also list translators and narrators.
+- Open Library stores some translated books under the original title (for example *Perto do coração selvagem*). Those stay unmatched without Google Books; the user can fix them by hand.
+- Fix match: `GET /api/catalog/search?type=&q=` lists candidates. `POST /api/items/:id/resolve` with `{ source, sourceId, type }` fetches that entry from the catalog in the Worker and relinks the item; `{ none: true }` unmatches it. Mentions, status, rating and note move to the new id, and every lookup that gave the old id is repointed and pinned.
+
 ---
 
 ## 8. Chat agent (Pi harness inside `UserAgent`)
@@ -378,7 +388,8 @@ The UI shows one status line per video, updated at each workflow step:
 | POST | `/api/videos/:id/reanalyze` | Run again (failed video or new notes) |
 | GET | `/api/items?type=&status=&q=` | Browse and search the library |
 | PATCH | `/api/items/:id` | Update status, rating, note |
-| POST | `/api/items/:id/resolve` | Fix an unresolved or wrong match |
+| GET | `/api/catalog/search?type=&q=` | Catalog candidates for the fix-match panel |
+| POST | `/api/items/:id/resolve` | Fix an unresolved or wrong match: `{ source, sourceId, type }` or `{ none: true }` |
 | WS | `/agents/me` | Progress state + chat |
 
 Each `/api/*` handler calls an RPC method on the caller's `UserAgent`.

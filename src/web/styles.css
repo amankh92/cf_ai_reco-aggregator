@@ -39,3 +39,21 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .mentions a { margin-left: 8px; }
 .mentions .type { font-size: 12px; text-transform: lowercase; padding: 1px 6px; margin-right: 6px; border-radius: 4px; border: 1px solid var(--line); }
 .against { color: light-dark(#b42318, #ff8a7a); }
+.mentions { list-style: none; padding-left: 0; }
+.mentions li { display: flex; gap: 12px; align-items: flex-start; }
+.mention-body { flex: 1; min-width: 0; }
+.poster { flex: none; width: 46px; height: 69px; border-radius: 4px; overflow: hidden; border: 1px solid var(--line); display: grid; place-items: center; font-size: 11px; color: light-dark(#4a5d74, #9fb3c8); }
+.poster img { width: 100%; height: 100%; object-fit: cover; }
+.mentions .item-title { margin-left: 0; font-weight: 600; }
+.unmatched { color: light-dark(#8a4b00, #ffb366); }
+button.link { min-height: 32px; padding: 0; border: 0; background: none; text-decoration: underline; font-size: 14px; color: light-dark(#4a5d74, #9fb3c8); margin-top: 4px; }
+.fix-match { margin-top: 8px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.fix-match .row { margin-top: 0; }
+.fix-match input { flex: 1; min-width: 12em; width: auto; }
+select { font: inherit; min-height: 44px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; }
+.candidates { list-style: none; padding: 0; margin: 8px 0; }
+.candidates li { display: flex; gap: 12px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
+.candidates li > div:nth-child(2) { flex: 1; min-width: 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; color: light-dark(#4a5d74, #9fb3c8); }
+footer p { margin: 4px 0; }

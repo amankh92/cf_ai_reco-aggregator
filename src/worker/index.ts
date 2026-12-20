@@ -1,10 +1,11 @@
 import { getAgentByName } from "agents";
 import { Hono } from "hono";
 import type { Context, MiddlewareHandler } from "hono";
-import type { VideoActionError } from "../shared/types";
+import type { ItemType, VideoActionError } from "../shared/types";
 import { authenticate } from "./auth/access";
 import { UserAgent, type ActionResult } from "./agent/user-agent";
 import { VideoPipeline } from "./pipeline/workflow";
+import { fetchCatalogItem, parseCatalogRef, searchCatalog, type CatalogDeps } from "./resolve/resolver";
 
 type AppEnv = { Bindings: Env; Variables: { email: string } };
 
@@ -28,13 +29,22 @@ app.use("/agents/*", requireUser);
 
 const userAgent = (c: Context<AppEnv>) => getAgentByName(c.env.UserAgent, c.get("email"));
 
-const STATUS: Record<VideoActionError, 400 | 404 | 409 | 429> = {
+const STATUS: Record<VideoActionError, 400 | 404 | 409 | 429 | 502> = {
   invalid_url: 400,
   notes_too_long: 400,
+  invalid_match: 400,
   not_found: 404,
   busy: 409,
   daily_limit: 429,
+  catalog_unavailable: 502,
 };
+
+const catalogDeps = (env: Env): CatalogDeps => {
+  const secrets = env as Env & { TMDB_API_KEY?: string; GOOGLE_BOOKS_API_KEY?: string };
+  return { tmdbKey: secrets.TMDB_API_KEY || undefined, googleBooksKey: secrets.GOOGLE_BOOKS_API_KEY || undefined };
+};
+
+const ITEM_TYPES = new Set<string>(["book", "movie", "tv"]);
 
 function reply<T>(c: Context<AppEnv>, result: ActionResult<T>, okStatus: 200 | 202 = 200) {
   return result.ok ? c.json(result.value, okStatus) : c.json({ error: result.error }, STATUS[result.error]);
@@ -70,6 +80,38 @@ app.patch("/api/videos/:id", async (c) => {
 
 app.post("/api/videos/:id/reanalyze", async (c) => {
   return reply(c, await (await userAgent(c)).reanalyzeVideo(c.req.param("id")), 202);
+});
+
+// Catalog search for the fix-match panel.
+app.get("/api/catalog/search", async (c) => {
+  const type = c.req.query("type") ?? "";
+  const q = (c.req.query("q") ?? "").trim();
+  if (!ITEM_TYPES.has(type) || q.length === 0 || q.length > 200) return c.json({ error: "invalid_match" }, 400);
+  try {
+    return c.json(await searchCatalog(type as ItemType, q, catalogDeps(c.env)));
+  } catch (err) {
+    console.warn("catalog search failed", err instanceof Error ? err.message : err);
+    return c.json({ error: "catalog_unavailable" }, 502);
+  }
+});
+
+// Fix match: { source, sourceId, type } picks a catalog entry; { none: true } unmatches.
+app.post("/api/items/:id/resolve", async (c) => {
+  const body = await readJson(c);
+  const agent = await userAgent(c);
+  const itemId = c.req.param("id");
+  if (body.none === true) return reply(c, await agent.relinkItem(itemId, null));
+  const ref = parseCatalogRef(body);
+  if (!ref) return c.json({ error: "invalid_match" }, 400);
+  let target;
+  try {
+    target = await fetchCatalogItem(ref, catalogDeps(c.env));
+  } catch (err) {
+    console.warn("catalog fetch failed", err instanceof Error ? err.message : err);
+    return c.json({ error: "catalog_unavailable" }, 502);
+  }
+  if (!target) return c.json({ error: "invalid_match" }, 400);
+  return reply(c, await agent.relinkItem(itemId, target));
 });
 
 // The only agent route. The instance comes from the JWT, never from the URL,

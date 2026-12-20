@@ -11,7 +11,8 @@ import type { Extraction } from "../pipeline/gemini";
 import { rawItemId } from "../pipeline/normalize";
 import type { PipelineParams, PipelineProgress } from "../pipeline/workflow";
 import { parseYouTubeId, watchUrl } from "../pipeline/youtube";
-import { VideoStore, type Sql, type VideoMeta } from "./store";
+import type { ResolvedItem } from "../resolve/types";
+import { VideoStore, type LookupResult, type Sql, type VideoMeta } from "./store";
 
 export type ActionResult<T> = { ok: true; value: T } | { ok: false; error: VideoActionError };
 
@@ -90,15 +91,50 @@ export class UserAgent extends Agent<Env, UserState> {
     return { ok: true, value: this.store.getVideo(videoId)! };
   }
 
+  /**
+   * Fix match: point the item at `target`, or unmatch it when `target` is null.
+   * The Worker fetched `target` from the catalog; this only stores it.
+   */
+  async relinkItem(itemId: string, target: ResolvedItem | null): Promise<ActionResult<{ id: string }>> {
+    const item = this.store.getItem(itemId);
+    if (!item) return { ok: false, error: "not_found" };
+    if (target && target.type !== item.type && (target.type === "book") !== (item.type === "book")) {
+      // A movie can become a TV show, but a book cannot become either.
+      return { ok: false, error: "invalid_match" };
+    }
+    const rawId = await rawItemId(item.type, item.title);
+    const id = this.store.relinkItem(itemId, target, rawId, Date.now());
+    return id ? { ok: true, value: { id } } : { ok: false, error: "not_found" };
+  }
+
   // ---- RPC from VideoPipeline ----------------------------------------------
+
+  async getLookup(key: string): Promise<LookupResult> {
+    return this.store.getLookup(key, Date.now());
+  }
+
+  async putLookup(key: string, item: ResolvedItem | null): Promise<void> {
+    this.store.putLookup(key, item, Date.now());
+  }
 
   async setVideoMetadata(videoId: string, workflowId: string, meta: VideoMeta): Promise<void> {
     this.store.setMetadata(videoId, workflowId, meta, Date.now());
   }
 
-  async saveVideoResults(videoId: string, workflowId: string, extraction: Extraction): Promise<{ items: number }> {
-    const ids = await Promise.all(extraction.items.map((item) => rawItemId(item.type, item.title)));
-    return this.store.saveResults(videoId, workflowId, extraction, ids, Date.now()) ?? { items: 0 };
+  /** `catalog[i]` is the match for `extraction.items[i]`, or null when unmatched. */
+  async saveVideoResults(
+    videoId: string,
+    workflowId: string,
+    extraction: Extraction,
+    catalog: (ResolvedItem | null)[] = [],
+  ): Promise<{ items: number }> {
+    const matches = await Promise.all(
+      extraction.items.map(async (item, i) => {
+        const match = catalog[i] ?? null;
+        return { id: match ? match.id : await rawItemId(item.type, item.title), catalog: match };
+      }),
+    );
+    return this.store.saveResults(videoId, workflowId, extraction, matches, Date.now()) ?? { items: 0 };
   }
 
   // ---- Workflow callbacks --------------------------------------------------

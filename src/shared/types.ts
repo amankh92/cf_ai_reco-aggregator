@@ -50,6 +50,24 @@ export interface VideoSummary {
   updatedAt: number;
 }
 
+export type CatalogSource = "tmdb" | "ol" | "gb";
+
+/** One catalog search result. Shown in the fix-match panel. */
+export interface CatalogCandidate {
+  source: CatalogSource;
+  /** Id inside the source: TMDB numeric id, Open Library work id (OL…W), Google Books volume id. */
+  sourceId: string;
+  type: ItemType;
+  title: string;
+  year: number | null;
+  creators: string[];
+  imageUrl: string | null;
+  /** A short description, to help the Gemini pick. */
+  hint?: string;
+  /** Edition count (Open Library). Breaks ties between near-equal scores. */
+  popularity?: number;
+}
+
 export interface MentionView {
   itemId: string;
   type: ItemType;
@@ -57,6 +75,9 @@ export interface MentionView {
   year: number | null;
   creators: string | null;
   resolved: boolean;
+  imageUrl: string | null;
+  /** The catalog page, for a matched item. */
+  catalogUrl: string | null;
   timestampSec: number | null;
   rank: number | null;
   sentiment: Sentiment;
@@ -73,4 +94,6 @@ export type VideoActionError =
   | "notes_too_long"
   | "daily_limit"
   | "not_found"
-  | "busy";
+  | "busy"
+  | "invalid_match"
+  | "catalog_unavailable";

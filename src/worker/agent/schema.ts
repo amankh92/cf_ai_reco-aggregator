@@ -76,4 +76,9 @@ export const MIGRATIONS: readonly (readonly string[])[] = [
     `CREATE INDEX runs_by_time ON runs(started_at)`,
     `CREATE INDEX videos_by_workflow ON videos(workflow_id)`,
   ],
+  // v3: lookups the user fixed by hand never expire. Find lookups by item for relinks.
+  [
+    `ALTER TABLE lookups ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0`,
+    `CREATE INDEX lookups_by_item ON lookups(item_id)`,
+  ],
 ];

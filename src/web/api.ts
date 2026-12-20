@@ -1,4 +1,11 @@
-import type { Profile, VideoActionError, VideoDetail, VideoSummary } from "../shared/types";
+import type {
+  CatalogCandidate,
+  ItemType,
+  Profile,
+  VideoActionError,
+  VideoDetail,
+  VideoSummary,
+} from "../shared/types";
 
 export class ApiError extends Error {
   constructor(
@@ -31,6 +38,13 @@ export const api = {
     call<VideoSummary>(`/api/videos/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ notes }) }),
   reanalyze: (id: string) =>
     call<VideoSummary>(`/api/videos/${encodeURIComponent(id)}/reanalyze`, { method: "POST" }),
+  searchCatalog: (type: ItemType, q: string) =>
+    call<CatalogCandidate[]>(`/api/catalog/search?${new URLSearchParams({ type, q })}`),
+  resolveItem: (itemId: string, pick: Pick<CatalogCandidate, "source" | "sourceId" | "type"> | null) =>
+    call<{ id: string }>(`/api/items/${encodeURIComponent(itemId)}/resolve`, {
+      method: "POST",
+      body: JSON.stringify(pick ? { source: pick.source, sourceId: pick.sourceId, type: pick.type } : { none: true }),
+    }),
 };
 
 const MESSAGES: Record<string, string> = {
@@ -39,6 +53,8 @@ const MESSAGES: Record<string, string> = {
   daily_limit: "You reached today's limit of video runs. Try again tomorrow.",
   not_found: "That video is not in your library.",
   busy: "This video is still being analyzed.",
+  invalid_match: "That catalog entry cannot be used for this item.",
+  catalog_unavailable: "The catalog search is not available right now. Try again later.",
   unauthorized: "Your session ended. Reload the page to sign in.",
 };
 

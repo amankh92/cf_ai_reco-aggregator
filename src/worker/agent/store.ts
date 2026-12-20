@@ -8,6 +8,8 @@ import type {
   VideoSummary,
 } from "../../shared/types";
 import type { Extraction } from "../pipeline/gemini";
+import { lookupKey } from "../resolve/key";
+import { catalogUrl, type ResolvedItem } from "../resolve/types";
 import { MIGRATIONS } from "./schema";
 
 /** The part of Durable Object SqlStorage this store uses. Tests pass node:sqlite. */
@@ -39,6 +41,32 @@ export interface VideoMeta {
   title: string;
   channel: string;
   durationSec: number;
+}
+
+/** The library id and catalog data (null = unmatched) for one extracted item. */
+export interface ItemMatch {
+  id: string;
+  catalog: ResolvedItem | null;
+}
+
+export type LookupResult = { hit: true; item: ResolvedItem | null } | { hit: false };
+
+const DAY = 24 * 60 * 60 * 1000;
+/** Cached matches are reused for 90 days, cached misses for 7 days. Pinned rows never expire. */
+const MATCH_TTL = 90 * DAY;
+const MISS_TTL = 7 * DAY;
+
+interface ItemRow {
+  id: string;
+  type: ItemType;
+  title: string;
+  year: number | null;
+  creators: string | null;
+  resolved: number;
+  status: string;
+  rating: number | null;
+  note: string | null;
+  added_at: number;
 }
 
 function toSummary(row: VideoRow): VideoSummary {
@@ -114,12 +142,13 @@ export class VideoStore {
         year: number | null;
         creators: string | null;
         resolved: number;
+        image_url: string | null;
         timestamp_sec: number | null;
         rank: number | null;
         sentiment: Sentiment;
         quote: string | null;
       }>(
-        `SELECT m.item_id, i.type, i.title, i.year, i.creators, i.resolved,
+        `SELECT m.item_id, i.type, i.title, i.year, i.creators, i.resolved, i.image_url,
                 m.timestamp_sec, m.rank, m.sentiment, m.quote
          FROM mentions m JOIN items i ON i.id = m.item_id
          WHERE m.video_id = ?
@@ -135,6 +164,8 @@ export class VideoStore {
           year: m.year,
           creators: m.creators,
           resolved: m.resolved === 1,
+          imageUrl: m.image_url,
+          catalogUrl: catalogUrl(m.item_id),
           timestampSec: m.timestamp_sec,
           rank: m.rank,
           sentiment: m.sentiment,
@@ -223,14 +254,14 @@ export class VideoStore {
 
   /**
    * Replace the video's results with this run's extraction.
-   * `itemIds[i]` is the id for `extraction.items[i]`.
+   * `matches[i]` is the id and catalog data for `extraction.items[i]`.
    * Returns null when the run is stale (a newer run replaced it).
    */
   saveResults(
     videoId: string,
     workflowId: string,
     extraction: Extraction,
-    itemIds: string[],
+    matches: ItemMatch[],
     now: number,
   ): { items: number } | null {
     const row = this.videoRow(videoId);
@@ -242,23 +273,27 @@ export class VideoStore {
 
       const saved = new Set<string>();
       extraction.items.forEach((item, i) => {
-        const id = itemIds[i]!;
+        const { id, catalog } = matches[i]!;
+        if (catalog) this.upsertCatalogItem(catalog, now);
+        else {
+          this.sql.exec(
+            `INSERT INTO items (id, type, title, year, creators, resolved, added_at)
+             VALUES (?, ?, ?, ?, ?, 0, ?)
+             ON CONFLICT(id) DO UPDATE SET
+               year = COALESCE(items.year, excluded.year),
+               creators = COALESCE(items.creators, excluded.creators)`,
+            id,
+            item.type,
+            item.title,
+            item.yearHint,
+            item.creator,
+            now,
+          );
+        }
+        // Two extracted titles can match one catalog entry. Keep the first mention.
         this.sql.exec(
-          `INSERT INTO items (id, type, title, year, creators, resolved, added_at)
-           VALUES (?, ?, ?, ?, ?, 0, ?)
-           ON CONFLICT(id) DO UPDATE SET
-             year = COALESCE(items.year, excluded.year),
-             creators = COALESCE(items.creators, excluded.creators)`,
-          id,
-          item.type,
-          item.title,
-          item.yearHint,
-          item.creator,
-          now,
-        );
-        this.sql.exec(
-          `INSERT OR REPLACE INTO mentions (item_id, video_id, timestamp_sec, rank, sentiment, quote)
-           VALUES (?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO mentions (item_id, video_id, timestamp_sec, rank, sentiment, quote)
+           VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
           id,
           videoId,
           item.timestampSec,
@@ -294,6 +329,142 @@ export class VideoStore {
       this.rebuildFts([...new Set([...previous, ...saved])]);
       return { items: saved.size };
     });
+  }
+
+  // ---- Lookup cache ---------------------------------------------------------
+
+  getLookup(key: string, now: number): LookupResult {
+    const row = this.sql
+      .exec<{ item_id: string | null; payload: string | null; created_at: number; pinned: number }>(
+        `SELECT item_id, payload, created_at, pinned FROM lookups WHERE key = ?`,
+        key,
+      )
+      .toArray()[0];
+    if (!row) return { hit: false };
+    const ttl = row.item_id ? MATCH_TTL : MISS_TTL;
+    if (!row.pinned && now - row.created_at > ttl) return { hit: false };
+    if (!row.item_id || !row.payload) return { hit: true, item: null };
+    return { hit: true, item: JSON.parse(row.payload) as ResolvedItem };
+  }
+
+  /** Cache a pipeline result. Never replaces a row the user pinned. */
+  putLookup(key: string, item: ResolvedItem | null, now: number): void {
+    this.sql.exec(
+      `INSERT INTO lookups (key, item_id, payload, created_at, pinned) VALUES (?, ?, ?, ?, 0)
+       ON CONFLICT(key) DO UPDATE SET item_id = excluded.item_id, payload = excluded.payload,
+         created_at = excluded.created_at
+       WHERE lookups.pinned = 0`,
+      key,
+      item?.id ?? null,
+      item ? JSON.stringify(item) : null,
+      now,
+    );
+  }
+
+  // ---- Fix match ------------------------------------------------------------
+
+  getItem(itemId: string): ItemRow | null {
+    return this.sql.exec<ItemRow>(`SELECT * FROM items WHERE id = ?`, itemId).toArray()[0] ?? null;
+  }
+
+  /**
+   * Point an item at another catalog entry (`target`), or unmatch it
+   * (`target` null, the item becomes `rawId`). Mentions, the user's status,
+   * rating and note move to the new id. Lookups that gave the old id now give
+   * the new one and are pinned, so a re-analyze keeps the user's choice.
+   * Returns the new id, or null when the item does not exist.
+   */
+  relinkItem(itemId: string, target: ResolvedItem | null, rawId: string, now: number): string | null {
+    const old = this.getItem(itemId);
+    if (!old) return null;
+    const newId = target ? target.id : rawId;
+
+    this.transaction(() => {
+      if (target) this.upsertCatalogItem(target, now);
+      else if (newId !== itemId) {
+        this.sql.exec(
+          `INSERT INTO items (id, type, title, year, creators, resolved, added_at)
+           VALUES (?, ?, ?, ?, ?, 0, ?) ON CONFLICT(id) DO NOTHING`,
+          newId,
+          old.type,
+          old.title,
+          old.year,
+          old.creators,
+          old.added_at,
+        );
+      }
+
+      if (newId !== itemId) {
+        // Carry the user's own fields to the new row when it has none.
+        this.sql.exec(
+          `UPDATE items SET status = ?, rating = ?, note = ?, added_at = MIN(added_at, ?)
+           WHERE id = ? AND status = 'saved' AND rating IS NULL AND note IS NULL`,
+          old.status,
+          old.rating,
+          old.note,
+          old.added_at,
+          newId,
+        );
+        this.sql.exec(
+          `INSERT INTO mentions (item_id, video_id, timestamp_sec, rank, sentiment, quote)
+           SELECT ?, video_id, timestamp_sec, rank, sentiment, quote FROM mentions WHERE item_id = ?
+           ON CONFLICT DO NOTHING`,
+          newId,
+          itemId,
+        );
+        this.sql.exec(`DELETE FROM mentions WHERE item_id = ?`, itemId);
+        this.sql.exec(`DELETE FROM items WHERE id = ?`, itemId);
+        this.sql.exec(`DELETE FROM items_fts WHERE item_id = ?`, itemId);
+      }
+
+      const payload = target ? JSON.stringify(target) : null;
+      const pointTo = target ? target.id : null;
+      this.sql.exec(
+        `UPDATE lookups SET item_id = ?, payload = ?, created_at = ?, pinned = 1 WHERE item_id = ?`,
+        pointTo,
+        payload,
+        now,
+        itemId,
+      );
+      // An unmatched item has no lookup row that names it. Its fields hold the
+      // extracted title, creator and year, so its key can be rebuilt.
+      if (old.resolved === 0) {
+        const key = lookupKey({ type: old.type, title: old.title, yearHint: old.year, creator: old.creators });
+        this.sql.exec(
+          `INSERT INTO lookups (key, item_id, payload, created_at, pinned) VALUES (?, ?, ?, ?, 1)
+           ON CONFLICT(key) DO UPDATE SET item_id = excluded.item_id, payload = excluded.payload,
+             created_at = excluded.created_at, pinned = 1`,
+          key,
+          pointTo,
+          payload,
+          now,
+        );
+      }
+      this.rebuildFts([newId]);
+    });
+    return newId;
+  }
+
+  /** Insert or refresh a catalog item. Catalog fields win; the user's fields stay. */
+  private upsertCatalogItem(c: ResolvedItem, now: number): void {
+    this.sql.exec(
+      `INSERT INTO items (id, type, title, year, creators, genres, synopsis, image_url, external_ids, resolved, added_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         type = excluded.type, title = excluded.title, year = excluded.year,
+         creators = excluded.creators, genres = excluded.genres, synopsis = excluded.synopsis,
+         image_url = excluded.image_url, external_ids = excluded.external_ids, resolved = 1`,
+      c.id,
+      c.type,
+      c.title,
+      c.year,
+      c.creators.length ? c.creators.join(", ") : null,
+      c.genres.length ? c.genres.join(", ") : null,
+      c.synopsis,
+      c.imageUrl,
+      JSON.stringify(c.externalIds),
+      now,
+    );
   }
 
   private itemIdsForVideo(videoId: string): string[] {

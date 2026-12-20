@@ -244,6 +244,18 @@ export async function callGemini(
   config: GeminiConfig,
   fetchFn: typeof fetch = fetch,
 ): Promise<Extraction> {
+  return parseExtraction(await generateJson(body, config, fetchFn));
+}
+
+/**
+ * Call generateContent with a JSON response schema and return the parsed JSON.
+ * 429/5xx and invalid JSON throw a retryable Error; other failures throw PermanentError.
+ */
+export async function generateJson(
+  body: Record<string, unknown>,
+  config: GeminiConfig,
+  fetchFn: typeof fetch = fetch,
+): Promise<unknown> {
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (config.apiKey) headers["x-goog-api-key"] = config.apiKey;
   if (config.gatewayToken) headers["cf-aig-authorization"] = `Bearer ${config.gatewayToken}`;
@@ -277,14 +289,12 @@ export async function callGemini(
     throw new Error(`Gemini returned no text (${reason})`);
   }
 
-  let json: unknown;
   try {
-    json = JSON.parse(text);
+    return JSON.parse(text) as unknown;
   } catch {
     // Malformed JSON is usually a one-off. Let the step retry.
     throw new Error("Gemini returned invalid JSON");
   }
-  return parseExtraction(json);
 }
 
 /** The part of the Workers AI binding this module uses. */

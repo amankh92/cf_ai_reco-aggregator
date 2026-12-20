@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { JobProgress, VideoDetail, VideoSummary } from "../shared/types";
 import { api, errorMessage } from "./api";
+import { FixMatch } from "./FixMatch";
 
 const RUNNING = new Set(["queued", "running"]);
 
@@ -77,6 +78,9 @@ function VideoPanel({ id, finished, onChanged }: { id: string; finished: number;
   const [detail, setDetail] = useState<VideoDetail | null>(null);
   const [notes, setNotes] = useState("");
   const [message, setMessage] = useState<string | null>(null);
+  const [fixing, setFixing] = useState<string | null>(null);
+  // Bumped after a fix match, to reload this panel.
+  const [version, setVersion] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -91,7 +95,7 @@ function VideoPanel({ id, finished, onChanged }: { id: string; finished: number;
     return () => {
       live = false;
     };
-  }, [id, finished]);
+  }, [id, finished, version]);
 
   if (!detail) return <div className="panel">{message ?? "Loading…"}</div>;
 
@@ -146,17 +150,44 @@ function VideoPanel({ id, finished, onChanged }: { id: string; finished: number;
         <ol className="mentions">
           {detail.mentions.map((m) => (
             <li key={m.itemId} className={`sentiment-${m.sentiment}`}>
-              <span className="type">{m.type}</span>
-              <strong>{m.title}</strong>
-              {m.creators && <span> · {m.creators}</span>}
-              {m.year && <span> · {m.year}</span>}
-              {m.sentiment === "against" && <span className="against"> · not recommended</span>}
-              {m.timestampSec !== null && (
-                <a href={`https://youtu.be/${detail.id}?t=${m.timestampSec}`} target="_blank" rel="noreferrer">
-                  {formatTime(m.timestampSec)}
-                </a>
-              )}
-              {m.quote && <p>{m.quote}</p>}
+              <div className="poster" aria-hidden="true">
+                {m.imageUrl ? <img src={m.imageUrl} alt="" loading="lazy" /> : <span>{m.type}</span>}
+              </div>
+              <div className="mention-body">
+                <span className="type">{m.type}</span>
+                {m.catalogUrl ? (
+                  <a className="item-title" href={m.catalogUrl} target="_blank" rel="noreferrer">
+                    {m.title}
+                  </a>
+                ) : (
+                  <strong>{m.title}</strong>
+                )}
+                {m.creators && <span> · {m.creators}</span>}
+                {m.year && <span> · {m.year}</span>}
+                {!m.resolved && <span className="unmatched"> · unmatched</span>}
+                {m.sentiment === "against" && <span className="against"> · not recommended</span>}
+                {m.timestampSec !== null && (
+                  <a href={`https://youtu.be/${detail.id}?t=${m.timestampSec}`} target="_blank" rel="noreferrer">
+                    {formatTime(m.timestampSec)}
+                  </a>
+                )}
+                {m.quote && <p>{m.quote}</p>}
+                {fixing === m.itemId ? (
+                  <FixMatch
+                    mention={m}
+                    onDone={() => {
+                      setFixing(null);
+                      setVersion((n) => n + 1);
+                      onChanged();
+                    }}
+                    onCancel={() => setFixing(null)}
+                  />
+                ) : (
+                  <button type="button" className="link" onClick={() => setFixing(m.itemId)}>
+                    {m.resolved ? "Wrong match?" : "Find match"}
+                  </button>
+                )}
+              </div>
             </li>
           ))}
         </ol>
