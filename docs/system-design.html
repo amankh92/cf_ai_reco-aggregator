@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reco aggregator system design</title>
+<meta name="claude:search" content="A system design review page for an app that extracts book, movie and TV recommendations from YouTube videos and lets a user chat with them. It shows an architecture diagram of Cloudflare primitives, the login, pipeline and chat flows, the per-user data model, and the decisions and risks to review. Also called an architecture doc or technical design document.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0b1726);--ink:light-dark(#10223a,#e6eef6);--mut:light-dark(#4a5d74,#9fb3c8);
+--sky:light-dark(#4fb3e8,#14476e);--skyink:light-dark(#10223a,#ffffff);--org:#ff7a1a;
+--line:light-dark(#d3e2ee,#26405c);--card:light-dark(#f2f8fd,#10233a);--code:light-dark(#f4f7fa,#0f1f33)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:Outfit,Inter,sans-serif;font-weight:600;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,5vw,52px)}
+h2{font-size:clamp(26px,3.2vw,36px);margin-bottom:12px}
+h3{font-size:20px;margin:28px 0 10px}
+p{max-width:70ch}
+a{color:inherit}
+code{font:14px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+pre,.scroll{overflow-x:auto}
+pre{background:var(--code);border:1px solid var(--line);border-radius:10px;padding:16px;margin:0;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+.hero{background:var(--sky);color:var(--skyink)}
+.hero p{font-size:18px;margin:14px 0 0}
+.figs{display:flex;flex-wrap:wrap;gap:12px 40px;margin-top:28px}
+.figs div{display:flex;flex-direction:column}
+.figs b{font:600 40px/1 Outfit,Inter,sans-serif}
+.figs span{font-size:14px}
+nav.scroll{display:flex;gap:6px;padding:10px max(5vw,16px);border-bottom:1px solid var(--line);background:var(--bg);white-space:nowrap}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:2}}
+nav a{padding:8px 12px;border-radius:999px;text-decoration:none;font-size:14px;min-height:36px;display:inline-flex;align-items:center}
+nav a:hover,nav a:focus-visible{background:var(--card)}
+figure{margin:0}
+.dia{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:var(--card);padding:12px}
+.dia svg{display:block;width:100%;min-width:760px;height:auto;color:var(--ink)}
+figcaption{color:var(--mut);margin-top:12px;max-width:80ch}
+svg .b{fill:var(--bg);stroke:currentColor;stroke-width:1.2}
+svg .g{fill:none;stroke:var(--mut);stroke-width:1.2;stroke-dasharray:5 4}
+svg .k{fill:var(--bg);stroke:var(--org);stroke-width:2.4}
+svg .s{fill:var(--sky);stroke:currentColor;stroke-width:1.2}
+svg .l{stroke:currentColor;stroke-width:1.4;fill:none}
+svg .lo{stroke:var(--org);stroke-width:2;fill:none}
+svg text{fill:currentColor;font:13px Inter,sans-serif}
+svg .t{font-weight:600;font-size:14px}
+svg .m{fill:var(--mut);font-size:12px}
+svg .st{fill:var(--skyink)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:28px 48px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px 10px 0;border-bottom:1px solid var(--line)}
+th{font-weight:600}
+.dec{list-style:none;padding:0;margin:0;display:grid;gap:0}
+.dec li{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1.6fr);gap:6px 28px;padding:16px 0;border-bottom:1px solid var(--line)}
+.dec b{font-weight:600}
+.dec small{display:block;color:var(--mut);font-size:14px;margin-top:4px}
+.new{display:inline-block;font-size:13px;padding:1px 8px;border-radius:999px;background:var(--org);color:#10223a;margin-left:6px;vertical-align:1px}
+@media(max-width:640px){.dec li{grid-template-columns:minmax(0,1fr)}}
+.flow{display:flex;flex-wrap:wrap;gap:10px;list-style:none;padding:0;margin:0}
+.flow li{flex:1 1 180px;background:var(--card);border-radius:10px;padding:14px;position:relative}
+.flow li b{display:block;font-weight:600;margin-bottom:4px}
+.flow li span{font-size:14px;color:var(--mut)}
+.steps{list-style:none;padding:0;margin:0;border-left:3px solid var(--sky);margin-left:8px}
+.steps li{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr) minmax(0,15em);gap:4px 20px;padding:12px 0 12px 20px;position:relative;border-bottom:1px solid var(--line)}
+.steps li::before{content:"";position:absolute;left:-9px;top:18px;width:15px;height:15px;border-radius:50%;background:var(--bg);border:3px solid var(--sky)}
+.steps li.ext::before{border-color:var(--org)}
+.chip{justify-self:start;font-size:13px;padding:2px 10px;border-radius:999px;background:var(--card);border:1px solid var(--line)}
+.chip:empty{display:none}
+@media(max-width:720px){.steps li{grid-template-columns:minmax(0,1fr)}}
+.thr{display:flex;height:44px;border-radius:10px;overflow:hidden;font-size:14px;font-weight:600}
+.thr div{display:flex;align-items:center;justify-content:center;padding:0 8px;text-align:center}
+.thr .a{background:var(--line)}.thr .b2{background:var(--sky);color:var(--skyink)}.thr .c{background:var(--org);color:#10223a}
+.ticks{display:flex;font-size:13px;color:var(--mut);margin-top:6px}
+.ticks span{flex:none}
+.bars{display:grid;gap:10px;margin-top:8px}
+.bar{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr) 3em;gap:12px;align-items:center;font-size:15px}
+.bar i{display:block;height:14px;border-radius:7px;background:var(--sky)}
+.cb{display:flex;justify-content:space-between;align-items:center;margin:20px 0 8px;gap:12px}
+.cb h3{margin:0}
+button{font:600 14px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button:focus-visible,a:focus-visible{outline:3px solid var(--org);outline-offset:2px}
+.risk{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:20px 40px}
+.risk li{padding-top:12px;border-top:3px solid var(--line)}
+.risk li.hot{border-top-color:var(--org)}
+.risk b{display:block;font-weight:600;margin-bottom:4px}
+.q{background:var(--sky);color:var(--skyink)}
+.q ol{padding-left:1.2em;max-width:75ch}
+.q li{margin:10px 0}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band hero">
+  <div class="in">
+    <h1>Reco aggregator system design</h1>
+    <p>One Worker, one Durable Object per user, and one Workflow run per video. Cloudflare Access handles login. Nothing is shared between users: each user's object holds their videos, notes, items and chat. Review the eleven decisions and the three settled questions at the end.</p>
+    <div class="figs">
+      <div><b>1</b><span>Worker (API + SPA)</span></div>
+      <div><b>1</b><span>Durable Object class</span></div>
+      <div><b>1</b><span>Workflow</span></div>
+      <div><b>0</b><span>shared stores (no D1, no KV)</span></div>
+    </div>
+  </div>
+</header>
+
+<nav class="scroll" aria-label="Sections">
+  <a href="#arch">Architecture</a><a href="#decisions">Decisions</a><a href="#auth">Login</a><a href="#pipeline">Pipeline</a><a href="#data">Data</a><a href="#chat">Chat</a><a href="#resolve">Resolution</a><a href="#config">Config</a><a href="#risks">Risks</a><a href="#questions">Settled questions</a>
+</nav>
+
+<section class="band" id="arch">
+  <div class="in">
+    <h2>All user data and chat live in one Durable Object per user</h2>
+    <figure>
+      <div class="dia">
+      <svg viewBox="0 0 1200 610" role="img" aria-label="Every request passes Cloudflare Access. The Worker verifies the Access JWT and uses the email to address one UserAgent Durable Object. That object holds SQLite data, the Pi chat loop and job progress. It starts a VideoPipeline Workflow, which calls Gemini, YouTube, TMDB and Open Library, and reports back to the object.">
+        <defs>
+          <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+          <marker id="ao" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff7a1a"/></marker>
+        </defs>
+
+        <rect class="b" x="20" y="160" width="150" height="80" rx="10"/>
+        <text class="t" x="95" y="194" text-anchor="middle">Browser</text>
+        <text class="m" x="95" y="214" text-anchor="middle">React SPA</text>
+
+        <line class="l" x1="170" y1="200" x2="226" y2="200" marker-end="url(#ah)"/>
+        <text class="m" x="198" y="190" text-anchor="middle">HTTPS</text>
+        <text class="m" x="198" y="219" text-anchor="middle">WS</text>
+
+        <rect class="s" x="230" y="150" width="150" height="100" rx="10"/>
+        <text class="t st" x="305" y="188" text-anchor="middle">Cloudflare Access</text>
+        <text class="st" x="305" y="208" text-anchor="middle" font-size="12">One-time PIN</text>
+        <text class="st" x="305" y="226" text-anchor="middle" font-size="12">signs a JWT</text>
+
+        <line class="l" x1="380" y1="200" x2="426" y2="200" marker-end="url(#ah)"/>
+        <text class="m" x="403" y="190" text-anchor="middle">JWT</text>
+
+        <rect class="g" x="430" y="90" width="200" height="230" rx="12"/>
+        <text class="t" x="530" y="116" text-anchor="middle">Worker</text>
+        <text class="m" x="530" y="134" text-anchor="middle">Hono · Static Assets</text>
+        <rect class="b" x="448" y="150" width="164" height="44" rx="8"/>
+        <text x="530" y="177" text-anchor="middle">Verify JWT → email</text>
+        <rect class="b" x="448" y="204" width="164" height="44" rx="8"/>
+        <text x="530" y="231" text-anchor="middle">/api/*</text>
+        <rect class="b" x="448" y="258" width="164" height="44" rx="8"/>
+        <text x="530" y="285" text-anchor="middle">/agents/me (WS)</text>
+
+        <line class="l" x1="630" y1="230" x2="716" y2="230" marker-end="url(#ah)"/>
+        <text class="m" x="673" y="219" text-anchor="middle">RPC + WS</text>
+        <text class="m" x="673" y="250" text-anchor="middle">name = email</text>
+
+        <rect class="k" x="720" y="50" width="250" height="300" rx="12"/>
+        <text class="t" x="845" y="78" text-anchor="middle">UserAgent DO</text>
+        <text class="m" x="845" y="96" text-anchor="middle">one per user email</text>
+        <rect class="b" x="738" y="112" width="214" height="62" rx="8"/>
+        <text class="t" x="845" y="138" text-anchor="middle">SQLite</text>
+        <text class="m" x="845" y="158" text-anchor="middle">videos + notes · items · FTS5</text>
+        <rect class="b" x="738" y="190" width="214" height="62" rx="8"/>
+        <text class="t" x="845" y="216" text-anchor="middle">PiHarness</text>
+        <text class="m" x="845" y="236" text-anchor="middle">chat loop + tools on SQLite</text>
+        <rect class="b" x="738" y="268" width="214" height="62" rx="8"/>
+        <text class="t" x="845" y="294" text-anchor="middle">Agent state</text>
+        <text class="m" x="845" y="314" text-anchor="middle">job progress → open tabs</text>
+
+        <line class="l" x1="952" y1="221" x2="1011" y2="221" marker-end="url(#ah)"/>
+        <text class="m" x="982" y="211" text-anchor="middle">prompt</text>
+        <rect class="b" x="1015" y="190" width="170" height="62" rx="10"/>
+        <text class="t" x="1100" y="216" text-anchor="middle">Gemini Helium</text>
+        <text class="m" x="1100" y="236" text-anchor="middle">via AI Gateway</text>
+
+        <line class="lo" x1="800" y1="350" x2="800" y2="436" marker-end="url(#ao)"/>
+        <text class="m" x="792" y="398" text-anchor="end">runWorkflow</text>
+        <line class="lo" x1="890" y1="440" x2="890" y2="354" marker-end="url(#ao)"/>
+        <text class="m" x="898" y="390">progress,</text>
+        <text class="m" x="898" y="406">save results</text>
+
+        <rect class="b" x="720" y="440" width="250" height="86" rx="10"/>
+        <text class="t" x="845" y="472" text-anchor="middle">VideoPipeline</text>
+        <text class="m" x="845" y="492" text-anchor="middle">Workflow · AgentWorkflow</text>
+        <text class="m" x="845" y="510" text-anchor="middle">one run per user + video</text>
+
+
+        <polyline class="l" points="970,483 990,483"/>
+        <polyline class="l" points="990,420 990,570"/>
+        <line class="l" x1="990" y1="420" x2="1011" y2="420" marker-end="url(#ah)"/>
+        <line class="l" x1="990" y1="470" x2="1011" y2="470" marker-end="url(#ah)"/>
+        <line class="l" x1="990" y1="520" x2="1011" y2="520" marker-end="url(#ah)"/>
+        <line class="l" x1="990" y1="570" x2="1011" y2="570" marker-end="url(#ah)"/>
+        <rect class="b" x="1015" y="400" width="170" height="40" rx="8"/>
+        <text x="1100" y="425" text-anchor="middle">Gemini Helium (Gateway)</text>
+        <rect class="b" x="1015" y="450" width="170" height="40" rx="8"/>
+        <text x="1100" y="475" text-anchor="middle">YouTube Data API</text>
+        <rect class="b" x="1015" y="500" width="170" height="40" rx="8"/>
+        <text x="1100" y="525" text-anchor="middle">TMDB</text>
+        <rect class="b" x="1015" y="550" width="170" height="40" rx="8"/>
+        <text x="1100" y="575" text-anchor="middle">Open Library · Books</text>
+      </svg>
+      </div>
+      <figcaption>Every request passes Access first. The Worker reads the email from the verified JWT and uses it as the name of one UserAgent Durable Object. The client never sends that name. The object starts one Workflow per video, with the user's notes in its input. The Workflow calls Gemini and the catalogs, then reports progress and results back to the object (orange arrows). No storage is shared between users.</figcaption>
+    </figure>
+
+    <h3>Primitive map</h3>
+    <div class="scroll">
+    <table class="stack">
+      <thead><tr><th>Need</th><th>Primitive</th><th>Why</th></tr></thead>
+      <tbody id="prims"></tbody>
+    </table>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="decisions" style="background:var(--card)">
+  <div class="in">
+    <h2>Eleven decisions to review</h2>
+    <p>The orange tag marks a change that your feedback on v1 caused.</p>
+    <ul class="dec" id="dec"></ul>
+  </div>
+</section>
+
+<section class="band" id="auth">
+  <div class="in">
+    <h2>Login is Access One-time PIN; the app only verifies a JWT</h2>
+    <ol class="flow" id="authflow"></ol>
+    <div class="grid2" style="margin-top:28px">
+      <div>
+        <h3>Must do</h3>
+        <p>Turn off <code>workers.dev</code> and preview URLs, or put them behind Access too. Otherwise a request can reach the Worker without a login. The Worker still verifies every JWT, so a missing or forged header gets a 401.</p>
+      </div>
+      <div>
+        <h3>Hard limit: 50 users</h3>
+        <p>The Zero Trust Free plan has 50 seats. A user takes a seat at the first login. When all seats are taken, Access blocks new users. Keep "User seat expiration" off, or inactive seats go to new users. Remove a user in Zero Trust to free a seat by hand.</p>
+      </div>
+      <div>
+        <h3>Local development</h3>
+        <p>Access does not run in <code>wrangler dev</code>. When <code>DEV_AUTH_EMAIL</code> is set in <code>.dev.vars</code>, the middleware uses that email. The production config never sets it.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="pipeline" style="background:var(--card)">
+  <div class="in">
+    <h2>The pipeline uses the user's notes and reports at each step</h2>
+    <p>A <code>VideoPipeline</code> run starts from <code>UserAgent.submitVideo(url, notes?)</code>. Each row is one <code>step.do</code> that retries on its own. The chip shows the text the user sees for that step. Orange dots mark calls to outside services.</p>
+    <ol class="steps" id="steps"></ol>
+    <div class="grid2" style="margin-top:28px">
+      <div>
+        <h3>Gemini output schema</h3>
+<pre>{
+  "isReco": true,
+  "reason": "why it is or is not a reco video",
+  "domains": ["book", "movie", "tv"],
+  "items": [{
+    "type": "book | movie | tv",
+    "title": "string",
+    "creator": "string | null",
+    "yearHint": 2019,
+    "timestampSec": 312,
+    "rank": 3,
+    "sentiment": "recommend | neutral | against",
+    "quote": "why it is recommended",
+    "confidence": 0.9
+  }]
+}</pre>
+      </div>
+      <div>
+        <h3>How notes reach the prompt</h3>
+        <p>The prompt puts the notes in their own delimited section, labeled as context from the user. The notes can also widen the decision, for example "list every book mentioned, even in passing". Example notes: "only books suitable for a 10-year-old", "I care about the pacing comments". The output format stays fixed by the JSON schema, whatever the notes say.</p>
+        <h3>Failure handling</h3>
+        <ul>
+          <li>Gemini 429 or 5xx: the step retries with exponential backoff.</li>
+          <li>The video is private, blocked or age-gated: the run fails with no retry. The UI shows the reason.</li>
+          <li>Any other error: <code>onWorkflowError</code> sets the video to <code>failed</code>. The user can press Retry.</li>
+          <li>The same user posts the same video again: the object returns the existing row. No new run.</li>
+          <li>The user changes the notes: they press Re-analyze to run the pipeline again. Old mentions from that video are replaced.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="data">
+  <div class="in">
+    <h2>Each user's SQLite holds a few hundred rows</h2>
+    <p>All tables live inside <code>UserAgent</code>. No data is shared between users. Pi keeps its own tables (prefix <code>pi_</code>) in the same database. Item ids come from the catalog, so the same title from two videos is one item with two mentions.</p>
+    <div class="grid2">
+      <div>
+        <div class="cb"><h3>Schema</h3><button type="button" id="cp-schema">Copy</button></div>
+<pre id="schema">CREATE TABLE videos (
+  id TEXT PRIMARY KEY,          -- YouTube id
+  url TEXT NOT NULL,
+  notes TEXT,                   -- optional, from the user
+  title TEXT, channel TEXT, duration_sec INTEGER,
+  status TEXT NOT NULL,         -- queued|running|done|not_reco|failed
+  is_reco INTEGER, domains TEXT,
+  fail_reason TEXT, workflow_id TEXT,
+  submitted_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE items (
+  id TEXT PRIMARY KEY,          -- tmdb:movie:603 | ol:OL82563W | raw:&lt;hash&gt;
+  type TEXT NOT NULL,           -- book|movie|tv
+  title TEXT NOT NULL, year INTEGER,
+  creators TEXT, genres TEXT, synopsis TEXT,
+  image_url TEXT, external_ids TEXT,
+  resolved INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'saved', -- saved|want|done|dropped
+  rating INTEGER, note TEXT,
+  added_at INTEGER NOT NULL
+);
+
+CREATE TABLE mentions (
+  item_id TEXT NOT NULL REFERENCES items(id),
+  video_id TEXT NOT NULL REFERENCES videos(id),
+  timestamp_sec INTEGER, rank INTEGER,
+  sentiment TEXT NOT NULL,      -- recommend|neutral|against
+  quote TEXT,
+  PRIMARY KEY (item_id, video_id)
+);
+
+CREATE VIRTUAL TABLE items_fts USING fts5(
+  title, creators, genres, synopsis,
+  context,                      -- mention quotes + notes of those videos
+  content='', tokenize='porter unicode61'
+);
+
+CREATE TABLE lookups (          -- catalog match cache
+  key TEXT PRIMARY KEY,         -- type:normalized title:year
+  item_id TEXT,                 -- NULL = no match found
+  payload TEXT,                 -- JSON from the catalog
+  created_at INTEGER NOT NULL
+);</pre>
+      </div>
+      <div>
+        <div class="cb"><h3>Agent state (synced to tabs)</h3></div>
+<pre>type UserState = {
+  jobs: Record&lt;string, {   // key: videoId
+    stage: "queued" | "metadata"
+         | "analyzing" | "resolving" | "saving"
+         | "done" | "not_reco" | "failed";
+    resolved?: number;
+    total?: number;
+    message?: string;
+    updatedAt: number;
+  }&gt;;
+};</pre>
+        <h3>HTTP API</h3>
+        <table>
+          <tbody id="api"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="chat" style="background:var(--card)">
+  <div class="in">
+    <h2>The chat agent searches by itself with FTS5 and small tools</h2>
+    <p>The data per user is small, so the design has no vector search. In one turn the agent turns the question into two to four keyword searches, merges the hits and opens the details. When keyword search misses, <code>list_compact</code> gives the model the whole library at about 30 tokens per item.</p>
+    <ol class="flow" id="chatflow"></ol>
+    <h3>Tools</h3>
+    <div class="scroll">
+    <table class="stack">
+      <thead><tr><th>Tool</th><th>Replay</th><th>What it does</th></tr></thead>
+      <tbody id="tools"></tbody>
+    </table>
+    </div>
+    <p style="margin-top:16px">Every tool runs SQL in the caller's own Durable Object. The model gets no raw SQL access. One conversation per user to start, because Pi Durable cannot delete a conversation yet.</p>
+  </div>
+</section>
+
+<section class="band" id="resolve">
+  <div class="in">
+    <h2>A score decides if a title match is accepted</h2>
+    <div class="grid2">
+      <div>
+        <h3>Sources</h3>
+        <table class="stack">
+          <thead><tr><th>Type</th><th>Primary</th><th>Fallback</th></tr></thead>
+          <tbody>
+            <tr><td>Movie</td><td>TMDB search with year</td><td>OMDb</td></tr>
+            <tr><td>TV</td><td>TMDB search with first air year</td><td>OMDb</td></tr>
+            <tr><td>Book</td><td>Open Library search</td><td>Google Books</td></tr>
+          </tbody>
+        </table>
+        <h3>Score weights</h3>
+        <div class="bars" id="bars"></div>
+      </div>
+      <div>
+        <h3>What the score does</h3>
+        <div class="thr" aria-label="Score below 0.6 is unresolved, 0.6 to 0.85 goes to a short Gemini Helium call, 0.85 and above is accepted">
+          <div class="a" style="width:60%">Unresolved</div>
+          <div class="b2" style="width:25%">Gemini picks</div>
+          <div class="c" style="width:15%">Accept</div>
+        </div>
+        <div class="ticks"><span style="width:60%">0</span><span style="width:25%">0.6</span><span>0.85</span></div>
+        <p>The top 5 candidates get a score. An unresolved title keeps its raw text with id <code>raw:&lt;hash&gt;</code>. The user can fix it in the UI with <code>POST /api/items/:id/resolve</code>.</p>
+        <p>Send a descriptive User-Agent to Open Library. Show TMDB attribution in the UI.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="config" style="background:var(--card)">
+  <div class="in">
+    <h2>One wrangler file holds every binding</h2>
+    <div class="cb"><h3>wrangler.jsonc (sketch)</h3><button type="button" id="cp-cfg">Copy</button></div>
+<pre id="cfg">{
+  "name": "reco-aggregator",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-20",
+  "compatibility_flags": ["nodejs_compat"],
+  "routes": [{ "pattern": "reco.example.com", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./web/dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/agents/*"]
+  },
+  "ai": { "binding": "AI" },
+  "ratelimits": [
+    { "name": "SUBMIT_LIMIT", "namespace_id": "1001",
+      "simple": { "limit": 10, "period": 60 } }
+  ],
+  "workflows": [
+    { "name": "video-pipeline", "binding": "VIDEO_PIPELINE",
+      "class_name": "VideoPipeline" }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "UserAgent", "class_name": "UserAgent" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserAgent"] }],
+  "vars": {
+    "ACCESS_TEAM_DOMAIN": "https://team.cloudflareaccess.com",
+    "ACCESS_AUD": "...",
+    "CHAT_MODEL": "google/gemini-helium",
+    "VIDEO_MODEL": "gemini-helium"
+  },
+  "observability": { "enabled": true },
+  "upload_source_maps": true
+}</pre>
+    <p>Secrets: <code>GEMINI_API_KEY</code> (or BYOK on AI Gateway), <code>YOUTUBE_API_KEY</code>, <code>TMDB_API_KEY</code>, <code>GOOGLE_BOOKS_API_KEY</code>. Check field names against current docs before the first deploy.</p>
+  </div>
+</section>
+
+<section class="band" id="risks">
+  <div class="in">
+    <h2>Risks</h2>
+    <ul class="risk" id="risk"></ul>
+  </div>
+</section>
+
+<section class="band q" id="questions">
+  <div class="in">
+    <h2>Settled questions</h2>
+    <ol>
+      <li><b>Models.</b> Gemini Helium for every call: chat (<code>CHAT_MODEL</code>), video extraction and match picks (<code>VIDEO_MODEL</code>). Both go through AI Gateway.</li>
+      <li><b>User count.</b> Hard limit of 50. The Zero Trust Free plan has 50 seats, and Access blocks new users when all seats are taken. Keep seat expiration off. The seats count across the whole Zero Trust account.</li>
+      <li><b>Email change.</b> Not supported. A new email starts an empty library.</li>
+    </ol>
+  </div>
+</section>
+
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=id=>document.getElementById(id);
+
+const prims=[
+ ['Login','Cloudflare Access, One-time PIN','Access sends the PIN and signs a JWT. No auth code in the app.'],
+ ['API and SPA hosting','One Worker with Static Assets','One deploy serves the SPA, API, Durable Object and Workflow.'],
+ ['Per-user data, progress, chat','UserAgent (Agents SDK, SQLite Durable Object) + PiHarness','Hundreds of rows per user. Chat tools read local SQLite.'],
+ ['Extraction pipeline','Workflows (AgentWorkflow)','Durable steps, retries per step, progress back to the agent.'],
+ ['Video analysis','Gemini Helium through AI Gateway','Reads a public YouTube URL directly. Gateway adds logs and cost tracking.'],
+ ['Submission limit','Rate Limiting binding','Key: the user email. The main control on Gemini cost.']
+];
+$('prims').innerHTML=prims.map(r=>'<tr>'+r.map(c=>'<td>'+esc(c)+'</td>').join('')+'</tr>').join('');
+
+const dec=[
+ ['Cloudflare Access with One-time PIN for login',1,'No OTP, session or email code to write. Free up to 50 users.','Rejected: custom OTP with Email Service. Kept as the fallback: only the auth middleware changes.'],
+ ['Workers with Static Assets, not Pages',1,'A Pages project cannot define Durable Object or Workflow classes. It would need a second Worker.','Cloudflare now points new full-stack projects to Workers.'],
+ ['One UserAgent Durable Object per email, no D1',1,'Each user has hundreds of rows. No query crosses users.','The Worker takes the name from the JWT, so one user cannot open another user\'s object.'],
+ ['FTS5 and agent-driven search, no Vectorize',1,'Small data. The agent runs several keyword searches, and list_compact covers the misses.','Add vector search later only if search quality is poor.'],
+ ['Optional notes on each video, used in extraction',1,'Each user has their own use case. The notes go into the extract prompt, and the agent can search them.','Notes edited after a run change only chat context. A Re-analyze button runs the pipeline again with the new notes.'],
+ ['No shared cache: each user analyzes their own copy',1,'Notes make each result specific to one user, so a shared result would be wrong.','Cost: two users who post the same video pay for two Gemini runs. Rejected: KV or D1 video cache.'],
+ ['One Workflow run per user and video (AgentWorkflow)',1,'reportProgress and the save step reach the user\'s agent directly.','If the same user posts the same video again, the object returns the existing row and starts no run.'],
+ ['One Gemini video call decides and extracts; no text gate',1,'Users post videos they expect to hold recommendations, so a gate rarely saves a call. The gate also adds a call, adds delay, and can reject a video with a vague title.','Cost: a video that is not a recommendation video still gets a full video call. The 3 h duration cap limits that cost.'],
+ ['Progress update at each workflow step',0,'The video analysis step can take minutes. Without updates the screen does not change.','Cost: one RPC per step over the WebSocket that chat already uses.'],
+ ['No R2 for raw Gemini output',1,'Nothing reads the raw output. The user\'s SQLite holds the parsed result.',''],
+ ['One chat conversation per user',1,'Pi Durable cannot delete a conversation yet.','Add threads when Pi supports deletion.']
+];
+$('dec').innerHTML=dec.map(([t,n,w,a])=>'<li><div><b>'+esc(t)+'</b>'+(n?'<span class="new">changed</span>':'')+'</div><div>'+esc(w)+(a?'<small>'+esc(a)+'</small>':'')+'</div></li>').join('');
+
+const auth=[
+ ['Open the app','The user opens reco.example.com.'],
+ ['Enter email','Access shows its login page and emails a PIN.'],
+ ['Enter PIN','Access sets the CF_Authorization cookie for the session length.'],
+ ['Request','Access adds the Cf-Access-Jwt-Assertion header to each request.'],
+ ['Verify','The Worker checks the JWT with jose: JWKS, aud, iss.'],
+ ['Route','The lowercased email names the UserAgent object.']
+];
+$('authflow').innerHTML=auth.map(([b,s])=>'<li><b>'+esc(b)+'</b><span>'+esc(s)+'</span></li>').join('');
+
+const steps=[
+ ['metadata','Reading video info','YouTube Data API. Reject private, unlisted or longer than 3 h before any Gemini call.',1],
+ ['extract','Analyzing video','Gemini Helium with the YouTube URL as file_data and the user notes in the prompt. One call decides isReco and lists the items. Low media resolution. Videos over about 45 min split into clips. The video counts as a reco video if any clip says so.',1],
+ ['decide','','isReco is false: set not_reco with the reason from Gemini and stop. Otherwise go on.',0],
+ ['resolve:<n>','Matching titles (4/12)','One step per item: TMDB, Open Library, Google Books. Matches are cached in the user\'s SQLite.',1],
+ ['save','Done: 12 items','RPC saveVideoResults: one SQLite transaction for items, mentions and FTS rows.',0]
+];
+$('steps').innerHTML=steps.map(([n,c,d,x])=>'<li class="'+(x?'ext':'')+'"><code>'+esc(n)+'</code><span>'+esc(d)+'</span><span class="chip">'+esc(c)+'</span></li>').join('');
+
+const api=[
+ ['GET','/api/me'],['POST','/api/videos  {url, notes?}'],['GET','/api/videos'],['GET','/api/videos/:id'],['PATCH','/api/videos/:id  {notes}'],['POST','/api/videos/:id/reanalyze'],
+ ['GET','/api/items?type=&status=&q='],['PATCH','/api/items/:id'],['POST','/api/items/:id/resolve'],['WS','/agents/me']
+];
+$('api').innerHTML=api.map(([m,p])=>'<tr><td>'+m+'</td><td><code>'+esc(p)+'</code></td></tr>').join('');
+
+const chat=[
+ ['Prompt','The client sends text and an operationId over the agent WebSocket.'],
+ ['Submit','harness.submit() stores it. A resend with the same id does not run twice.'],
+ ['Model','Pi calls the chat model through AI Gateway.'],
+ ['Tools','Tools run SQL in this object and return rows.'],
+ ['Stream','watch() sends ops. The client applies them with applyImmutable.']
+];
+$('chatflow').innerHTML=chat.map(([b,s])=>'<li><b>'+esc(b)+'</b><span>'+esc(s)+'</span></li>').join('');
+
+const tools=[
+ ['search(query, type?, status?, limit?)','safe','FTS5 MATCH ranked by bm25. Prefix, phrase and OR queries.'],
+ ['filter(type?, genre?, creator?, years?, status?, channel?, sentiment?, sort?)','safe','Fixed, parameterized SQL clauses.'],
+ ['list_compact(type?)','safe','Every item as one short line: id, type, title, year, genres.'],
+ ['get_item(id)','safe','Item details and every mention, with a youtu.be link at the timestamp.'],
+ ['stats(group_by)','safe','Counts by type, genre, decade, channel, status, sentiment.'],
+ ['list_videos(status?)','safe','Submitted videos with their notes and status.'],
+ ['update_item(id, status?, rating?, note?)','safe','Sets fields. Running it twice gives the same result.'],
+ ['discover(id, limit?)','safe','TMDB recommendations or Open Library subjects. Marks items the user already has.'],
+ ['update_video_notes(video_id, notes)','safe','Sets the notes. Running it twice gives the same result.'],
+ ['submit_video(url, notes?)','unsafe','Starts the pipeline from chat.']
+];
+$('tools').innerHTML=tools.map(([a,b,c])=>'<tr><td><code>'+esc(a)+'</code></td><td>'+esc(b)+'</td><td>'+esc(c)+'</td></tr>').join('');
+
+const bars=[['Title similarity',60],['Creator match',25],['Year proximity',15]];
+$('bars').innerHTML=bars.map(([l,v])=>'<div class="bar"><span>'+esc(l)+'</span><i style="width:'+v+'%"></i><span>'+v+'%</span></div>').join('');
+
+const risk=[
+ ['Pi Durable is experimental',1,'Its API can change in minor releases. Pin agents and the @earendil-works packages. The storage upgrade is one-way, so fix bad deploys forward.'],
+ ['50-user cap',1,'Access blocks the 51st new user. The count is account-wide, so other Zero Trust use in the account takes seats too.'],
+ ['Gemini reads public videos only',0,'Private and unlisted links fail. The UI must say so before the user waits.'],
+ ['Gemini cost',1,'No sharing between users, so each submit is a full run. Controls: low media resolution, a 3 h cap checked before Gemini, and a per-user daily limit.'],
+ ['Email is the object name',0,'Email change is not supported. A new email starts an empty library.'],
+ ['Catalog terms',0,'TMDB needs attribution. Open Library and Google Books have rate limits.']
+];
+$('risk').innerHTML=risk.map(([t,h,d])=>'<li class="'+(h?'hot':'')+'"><b>'+esc(t)+'</b>'+esc(d)+'</li>').join('');
+
+const copy=(btn,src)=>$(btn).addEventListener('click',async e=>{try{await navigator.clipboard.writeText($(src).textContent);e.target.textContent='Copied'}catch{e.target.textContent='Copy failed'}setTimeout(()=>e.target.textContent='Copy',1500)});
+copy('cp-schema','schema');copy('cp-cfg','cfg');
+}
+</script>
+</body>
+</html>
