@@ -1,6 +1,33 @@
 import { Agent } from "agents";
-import type { Profile, UserState } from "../../shared/types";
-import { MIGRATIONS } from "./schema";
+import type {
+  JobProgress,
+  Profile,
+  UserState,
+  VideoActionError,
+  VideoDetail,
+  VideoSummary,
+} from "../../shared/types";
+import type { Extraction } from "../pipeline/gemini";
+import { rawItemId } from "../pipeline/normalize";
+import type { PipelineParams, PipelineProgress } from "../pipeline/workflow";
+import { parseYouTubeId, watchUrl } from "../pipeline/youtube";
+import { VideoStore, type Sql, type VideoMeta } from "./store";
+
+export type ActionResult<T> = { ok: true; value: T } | { ok: false; error: VideoActionError };
+
+const MAX_NOTES = 2000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const TERMINAL = new Set(["done", "not_reco", "failed"]);
+/** Finished jobs stay in the synced state this long, so open tabs see the result. */
+const JOB_TTL_MS = 10 * 60 * 1000;
+
+function cleanNotes(notes: unknown): { ok: true; value: string | null } | { ok: false } {
+  if (notes === undefined || notes === null) return { ok: true, value: null };
+  if (typeof notes !== "string") return { ok: false };
+  const trimmed = notes.trim();
+  if (trimmed.length > MAX_NOTES) return { ok: false };
+  return { ok: true, value: trimmed === "" ? null : trimmed };
+}
 
 /**
  * One instance per user. The instance name is the user's normalized email.
@@ -9,32 +36,117 @@ import { MIGRATIONS } from "./schema";
 export class UserAgent extends Agent<Env, UserState> {
   initialState: UserState = { jobs: {} };
 
+  private readonly store = new VideoStore(this.ctx.storage.sql as unknown as Sql, (fn) =>
+    this.ctx.storage.transactionSync(fn),
+  );
+
   async onStart(): Promise<void> {
-    this.migrate();
+    this.store.migrate();
   }
 
-  /** Apply schema migrations that this object has not run yet. */
-  private migrate(): void {
-    const sql = this.ctx.storage.sql;
-    sql.exec(`CREATE TABLE IF NOT EXISTS schema_meta (version INTEGER NOT NULL)`);
-    const row = sql.exec<{ version: number }>(`SELECT version FROM schema_meta`).toArray()[0];
-    const current = row?.version ?? 0;
-    if (current >= MIGRATIONS.length) return;
+  // ---- RPC from the Worker -------------------------------------------------
 
-    this.ctx.storage.transactionSync(() => {
-      for (const migration of MIGRATIONS.slice(current)) {
-        for (const statement of migration) sql.exec(statement);
-      }
-      if (row) sql.exec(`UPDATE schema_meta SET version = ?`, MIGRATIONS.length);
-      else sql.exec(`INSERT INTO schema_meta (version) VALUES (?)`, MIGRATIONS.length);
-    });
-  }
-
-  /** RPC from the Worker for `GET /api/me`. */
   async getProfile(): Promise<Profile> {
-    const sql = this.ctx.storage.sql;
-    const count = (table: "videos" | "items") =>
-      sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`).one().n;
-    return { email: this.name, videos: count("videos"), items: count("items") };
+    return this.store.profile(this.name);
+  }
+
+  async listVideos(): Promise<VideoSummary[]> {
+    return this.store.listVideos();
+  }
+
+  async getVideoDetail(videoId: string): Promise<VideoDetail | null> {
+    return this.store.getVideoDetail(videoId);
+  }
+
+  async submitVideo(url: unknown, notes: unknown): Promise<ActionResult<VideoSummary>> {
+    const videoId = typeof url === "string" && url.length <= 500 ? parseYouTubeId(url) : null;
+    if (!videoId) return { ok: false, error: "invalid_url" };
+    const cleaned = cleanNotes(notes);
+    if (!cleaned.ok) return { ok: false, error: "notes_too_long" };
+
+    // Same user, same video: return the existing row. Re-analyze is a separate action.
+    const existing = this.store.getVideo(videoId);
+    if (existing) return { ok: true, value: existing };
+
+    if (!this.underDailyLimit()) return { ok: false, error: "daily_limit" };
+    this.store.insertVideo(videoId, watchUrl(videoId), cleaned.value, Date.now());
+    await this.startRun(videoId, cleaned.value);
+    return { ok: true, value: this.store.getVideo(videoId)! };
+  }
+
+  async updateVideoNotes(videoId: string, notes: unknown): Promise<ActionResult<VideoSummary>> {
+    const cleaned = cleanNotes(notes);
+    if (!cleaned.ok) return { ok: false, error: "notes_too_long" };
+    if (!this.store.setNotes(videoId, cleaned.value, Date.now())) return { ok: false, error: "not_found" };
+    return { ok: true, value: this.store.getVideo(videoId)! };
+  }
+
+  async reanalyzeVideo(videoId: string): Promise<ActionResult<VideoSummary>> {
+    const video = this.store.getVideo(videoId);
+    if (!video) return { ok: false, error: "not_found" };
+    if (video.status === "queued" || video.status === "running") return { ok: false, error: "busy" };
+    if (!this.underDailyLimit()) return { ok: false, error: "daily_limit" };
+    await this.startRun(videoId, video.notes);
+    return { ok: true, value: this.store.getVideo(videoId)! };
+  }
+
+  // ---- RPC from VideoPipeline ----------------------------------------------
+
+  async setVideoMetadata(videoId: string, workflowId: string, meta: VideoMeta): Promise<void> {
+    this.store.setMetadata(videoId, workflowId, meta, Date.now());
+  }
+
+  async saveVideoResults(videoId: string, workflowId: string, extraction: Extraction): Promise<{ items: number }> {
+    const ids = await Promise.all(extraction.items.map((item) => rawItemId(item.type, item.title)));
+    return this.store.saveResults(videoId, workflowId, extraction, ids, Date.now()) ?? { items: 0 };
+  }
+
+  // ---- Workflow callbacks --------------------------------------------------
+
+  async onWorkflowProgress(_workflowName: string, workflowId: string, progress: unknown): Promise<void> {
+    const p = progress as PipelineProgress;
+    if (!p?.videoId) return;
+    if (p.stage === "metadata") this.store.markRunning(workflowId, Date.now());
+    this.setJob(p.videoId, { stage: p.stage, resolved: p.resolved, total: p.total, message: p.message });
+  }
+
+  async onWorkflowError(_workflowName: string, workflowId: string, error: string): Promise<void> {
+    // Drop the error class prefix that Workflows adds, e.g. "NonRetryableError: ".
+    const reason = (String(error || "").replace(/^\w*Error:\s*/, "") || "The pipeline failed.").slice(0, 300);
+    const videoId = this.store.markFailed(workflowId, reason, Date.now());
+    if (videoId) this.setJob(videoId, { stage: "failed", message: reason });
+  }
+
+  // ---- Internals -----------------------------------------------------------
+
+  private underDailyLimit(): boolean {
+    const limit = Number(this.env.DAILY_RUN_LIMIT) || 20;
+    return this.store.runsSince(Date.now() - DAY_MS) < limit;
+  }
+
+  private async startRun(videoId: string, notes: string | null): Promise<void> {
+    // Record the run id first, so callbacks that arrive early find the video.
+    const workflowId = crypto.randomUUID();
+    this.store.startRun(videoId, workflowId, Date.now());
+    this.setJob(videoId, { stage: "queued" });
+    const params: PipelineParams = { videoId, notes };
+    try {
+      await this.runWorkflow("VIDEO_PIPELINE", params, { id: workflowId, metadata: { videoId } });
+    } catch (err) {
+      const reason = "The pipeline could not start. Try again.";
+      this.store.markFailed(workflowId, reason, Date.now());
+      this.setJob(videoId, { stage: "failed", message: reason });
+      console.error("runWorkflow failed", err);
+    }
+  }
+
+  private setJob(videoId: string, job: Omit<JobProgress, "updatedAt">): void {
+    const now = Date.now();
+    const jobs: UserState["jobs"] = {};
+    for (const [id, j] of Object.entries(this.state.jobs)) {
+      if (!(TERMINAL.has(j.stage) && now - j.updatedAt > JOB_TTL_MS)) jobs[id] = j;
+    }
+    jobs[videoId] = { ...job, updatedAt: now };
+    this.setState({ jobs });
   }
 }

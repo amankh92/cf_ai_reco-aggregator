@@ -70,7 +70,7 @@ flowchart LR
 | Per-user data, progress, chat | `UserAgent` (Agents SDK `Agent`, SQLite-backed DO) with `PiHarness` |
 | Extraction pipeline | Workflows (`AgentWorkflow`) |
 | Video analysis | Gemini Helium through AI Gateway (Google AI Studio provider) |
-| Submission limit | Rate Limiting binding, keyed by email (main Gemini cost control) |
+| Submission limit | Daily run count in each user's SQLite (`runs` table, `DAILY_RUN_LIMIT`). The Rate Limiting binding allows only 10 s or 60 s periods, so it cannot enforce a daily limit. |
 
 ---
 
@@ -230,7 +230,7 @@ type UserState = {
 `POST /api/videos { url, notes? }` → Worker → `UserAgent.submitVideo(url, notes)` (RPC):
 
 1. Parse the URL. Accept `watch?v=`, `youtu.be/`, `shorts/`, `live/`. Get the 11-character id.
-2. Rate Limiting binding, key `submit:<email>`.
+2. Daily limit: count rows in `runs` from the last 24 h. Re-analyze counts too.
 3. If the video row exists and is `done` or running, return it. No new run.
 4. Insert the video row with `status = queued` and the notes.
 5. `this.runWorkflow("VideoPipeline", { videoId, url, notes })`. Store the workflow id on the row.
@@ -401,9 +401,6 @@ Each `/api/*` handler calls an RPC method on the caller's `UserAgent`.
     "run_worker_first": ["/api/*", "/agents/*"]
   },
   "ai": { "binding": "AI" },
-  "ratelimits": [
-    { "name": "SUBMIT_LIMIT", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }
-  ],
   "workflows": [
     { "name": "video-pipeline", "binding": "VIDEO_PIPELINE", "class_name": "VideoPipeline" }
   ],

@@ -1,35 +1,61 @@
 import { useAgent } from "agents/react";
-import { useEffect, useState } from "react";
-import type { Profile, UserState } from "../shared/types";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { JobProgress, Profile, UserState, VideoSummary } from "../shared/types";
+import { api, errorMessage } from "./api";
+import { SubmitForm } from "./SubmitForm";
+import { VideoList } from "./VideoList";
 
-type Load =
-  | { kind: "loading" }
-  | { kind: "ready"; profile: Profile }
-  | { kind: "error"; message: string };
+type Load = { kind: "loading" } | { kind: "ready"; profile: Profile } | { kind: "error"; message: string };
+
+const TERMINAL = new Set(["done", "not_reco", "failed"]);
 
 export function App() {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
-  const [connected, setConnected] = useState(false);
-  const [state, setState] = useState<UserState>({ jobs: {} });
+  const [videos, setVideos] = useState<VideoSummary[]>([]);
+  const [jobs, setJobs] = useState<Record<string, JobProgress>>({});
+  // Bumped when a job finishes, so open detail views reload.
+  const [finished, setFinished] = useState(0);
+  const seenTerminal = useRef(new Map<string, number>());
+
+  const refresh = useCallback(async () => {
+    try {
+      const [profile, list] = await Promise.all([api.me(), api.videos()]);
+      setLoad({ kind: "ready", profile });
+      setVideos(list);
+    } catch (err) {
+      setLoad({ kind: "error", message: errorMessage(err) });
+    }
+  }, []);
 
   useEffect(() => {
-    fetch("/api/me")
-      .then(async (res) => {
-        if (!res.ok) throw new Error(res.status === 401 ? "Not signed in." : `Error ${res.status}`);
-        setLoad({ kind: "ready", profile: (await res.json()) as Profile });
-      })
-      .catch((err: Error) => setLoad({ kind: "error", message: err.message }));
-  }, []);
+    void refresh();
+  }, [refresh]);
 
   // The server picks the instance from the Access JWT. basePath skips the
   // default /agents/:class/:name URL.
   useAgent<UserState>({
     agent: "user-agent",
     basePath: "agents/me",
-    onOpen: () => setConnected(true),
-    onClose: () => setConnected(false),
-    onStateUpdate: (next) => setState(next),
+    onStateUpdate: (state) => {
+      setJobs(state.jobs);
+      // Reload the list once per finished job.
+      let changed = false;
+      for (const [id, job] of Object.entries(state.jobs)) {
+        if (TERMINAL.has(job.stage) && seenTerminal.current.get(id) !== job.updatedAt) {
+          seenTerminal.current.set(id, job.updatedAt);
+          changed = true;
+        }
+      }
+      if (changed) {
+        void refresh();
+        setFinished((n) => n + 1);
+      }
+    },
   });
+
+  const onSubmitted = (video: VideoSummary) => {
+    setVideos((list) => [video, ...list.filter((v) => v.id !== video.id)]);
+  };
 
   return (
     <main>
@@ -46,18 +72,10 @@ export function App() {
       {load.kind === "loading" && <p>Loading…</p>}
       {load.kind === "error" && <p role="alert">{load.message}</p>}
       {load.kind === "ready" && (
-        <section>
-          <dl>
-            <dt>Videos</dt>
-            <dd>{load.profile.videos}</dd>
-            <dt>Items</dt>
-            <dd>{load.profile.items}</dd>
-            <dt>Agent connection</dt>
-            <dd>{connected ? "Connected" : "Not connected"}</dd>
-            <dt>Running jobs</dt>
-            <dd>{Object.keys(state.jobs).length}</dd>
-          </dl>
-        </section>
+        <>
+          <SubmitForm onSubmitted={onSubmitted} />
+          <VideoList videos={videos} jobs={jobs} finished={finished} onChanged={refresh} />
+        </>
       )}
     </main>
   );

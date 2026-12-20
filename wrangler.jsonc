@@ -16,6 +16,12 @@
     "run_worker_first": ["/api/*", "/agents/*"]
   },
 
+  "ai": { "binding": "AI" },
+
+  "workflows": [
+    { "name": "video-pipeline", "binding": "VIDEO_PIPELINE", "class_name": "VideoPipeline" }
+  ],
+
   "durable_objects": {
     "bindings": [{ "name": "UserAgent", "class_name": "UserAgent" }]
   },
@@ -25,8 +31,21 @@
     // Both values appear in the pop-up after "Enable Cloudflare Access".
     // While they are placeholders, the Worker rejects every /api and /agents request.
     "ACCESS_TEAM_DOMAIN": "https://YOUR-TEAM.cloudflareaccess.com",
-    "ACCESS_AUD": "YOUR-ACCESS-APPLICATION-AUD-TAG"
+    "ACCESS_AUD": "YOUR-ACCESS-APPLICATION-AUD-TAG",
+
+    // Gemini model for video extraction (Gemini API model id).
+    "VIDEO_MODEL": "gemini-helium",
+    // AI Gateway name. Empty = call the Gemini API directly (fine for local dev).
+    "AI_GATEWAY_ID": "",
+    // Pipeline limits.
+    "MAX_VIDEO_SECONDS": "10800",
+    "CLIP_SECONDS": "2700",
+    "DAILY_RUN_LIMIT": "20"
   },
+  // Secrets (wrangler secret put / .dev.vars):
+  //   YOUTUBE_API_KEY   YouTube Data API v3 key
+  //   GEMINI_API_KEY    Gemini API key. Optional when the AI Gateway holds a BYOK key.
+  //   AI_GATEWAY_TOKEN  Optional. Needed when the AI Gateway has authentication on.
 
   "observability": { "enabled": true },
   "upload_source_maps": true

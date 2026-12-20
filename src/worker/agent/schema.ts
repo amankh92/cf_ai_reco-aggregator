@@ -66,4 +66,14 @@ export const MIGRATIONS: readonly (readonly string[])[] = [
       created_at INTEGER NOT NULL
     )`,
   ],
+  // v2: one row per pipeline run, for the daily limit. Lookup by workflow id.
+  [
+    `CREATE TABLE runs (
+      workflow_id TEXT PRIMARY KEY,
+      video_id TEXT NOT NULL,
+      started_at INTEGER NOT NULL
+    )`,
+    `CREATE INDEX runs_by_time ON runs(started_at)`,
+    `CREATE INDEX videos_by_workflow ON videos(workflow_id)`,
+  ],
 ];

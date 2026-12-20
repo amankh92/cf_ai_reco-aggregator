@@ -1,3 +1,9 @@
 # Copy to .dev.vars for local development. Never set this in production.
 # The Worker uses this email only when the request host is localhost or 127.0.0.1.
 DEV_AUTH_EMAIL=you@example.com
+
+# Pipeline secrets (production: wrangler secret put <NAME>)
+YOUTUBE_API_KEY=
+GEMINI_API_KEY=
+# Only when the AI Gateway has authentication on:
+# AI_GATEWAY_TOKEN=

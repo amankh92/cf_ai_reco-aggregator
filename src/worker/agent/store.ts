@@ -1,0 +1,337 @@
+import type {
+  ItemType,
+  MentionView,
+  Profile,
+  Sentiment,
+  VideoDetail,
+  VideoStatus,
+  VideoSummary,
+} from "../../shared/types";
+import type { Extraction } from "../pipeline/gemini";
+import { MIGRATIONS } from "./schema";
+
+/** The part of Durable Object SqlStorage this store uses. Tests pass node:sqlite. */
+export interface Sql {
+  exec<T = Record<string, unknown>>(query: string, ...bindings: unknown[]): { toArray(): T[]; one(): T };
+}
+
+export type Transaction = <T>(fn: () => T) => T;
+
+interface VideoRow {
+  id: string;
+  url: string;
+  notes: string | null;
+  title: string | null;
+  channel: string | null;
+  duration_sec: number | null;
+  status: VideoStatus;
+  is_reco: number | null;
+  domains: string | null;
+  reason: string | null;
+  fail_reason: string | null;
+  workflow_id: string | null;
+  submitted_at: number;
+  updated_at: number;
+  item_count?: number;
+}
+
+export interface VideoMeta {
+  title: string;
+  channel: string;
+  durationSec: number;
+}
+
+function toSummary(row: VideoRow): VideoSummary {
+  return {
+    id: row.id,
+    url: row.url,
+    notes: row.notes,
+    title: row.title,
+    channel: row.channel,
+    durationSec: row.duration_sec,
+    status: row.status,
+    isReco: row.is_reco === null ? null : row.is_reco === 1,
+    domains: row.domains ? (JSON.parse(row.domains) as ItemType[]) : [],
+    reason: row.reason,
+    failReason: row.fail_reason,
+    itemCount: row.item_count ?? 0,
+    submittedAt: row.submitted_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+const VIDEO_WITH_COUNT = `SELECT v.*, (SELECT COUNT(*) FROM mentions m WHERE m.video_id = v.id) AS item_count FROM videos v`;
+
+/** All SQL for one user's data. Runs inside the user's Durable Object. */
+export class VideoStore {
+  constructor(
+    private readonly sql: Sql,
+    private readonly transaction: Transaction,
+  ) {}
+
+  /** Apply migrations that have not run yet. */
+  migrate(): void {
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS schema_meta (version INTEGER NOT NULL)`);
+    const row = this.sql.exec<{ version: number }>(`SELECT version FROM schema_meta`).toArray()[0];
+    const current = row?.version ?? 0;
+    if (current >= MIGRATIONS.length) return;
+    this.transaction(() => {
+      for (const migration of MIGRATIONS.slice(current)) {
+        for (const statement of migration) this.sql.exec(statement);
+      }
+      if (row) this.sql.exec(`UPDATE schema_meta SET version = ?`, MIGRATIONS.length);
+      else this.sql.exec(`INSERT INTO schema_meta (version) VALUES (?)`, MIGRATIONS.length);
+    });
+  }
+
+  profile(email: string): Profile {
+    const count = (table: "videos" | "items") =>
+      this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`).one().n;
+    return { email, videos: count("videos"), items: count("items") };
+  }
+
+  private videoRow(videoId: string): VideoRow | undefined {
+    return this.sql.exec<VideoRow>(`${VIDEO_WITH_COUNT} WHERE v.id = ?`, videoId).toArray()[0];
+  }
+
+  getVideo(videoId: string): VideoSummary | null {
+    const row = this.videoRow(videoId);
+    return row ? toSummary(row) : null;
+  }
+
+  listVideos(): VideoSummary[] {
+    return this.sql.exec<VideoRow>(`${VIDEO_WITH_COUNT} ORDER BY v.submitted_at DESC`).toArray().map(toSummary);
+  }
+
+  getVideoDetail(videoId: string): VideoDetail | null {
+    const row = this.videoRow(videoId);
+    if (!row) return null;
+    const mentions = this.sql
+      .exec<{
+        item_id: string;
+        type: ItemType;
+        title: string;
+        year: number | null;
+        creators: string | null;
+        resolved: number;
+        timestamp_sec: number | null;
+        rank: number | null;
+        sentiment: Sentiment;
+        quote: string | null;
+      }>(
+        `SELECT m.item_id, i.type, i.title, i.year, i.creators, i.resolved,
+                m.timestamp_sec, m.rank, m.sentiment, m.quote
+         FROM mentions m JOIN items i ON i.id = m.item_id
+         WHERE m.video_id = ?
+         ORDER BY m.timestamp_sec IS NULL, m.timestamp_sec, i.title`,
+        videoId,
+      )
+      .toArray()
+      .map(
+        (m): MentionView => ({
+          itemId: m.item_id,
+          type: m.type,
+          title: m.title,
+          year: m.year,
+          creators: m.creators,
+          resolved: m.resolved === 1,
+          timestampSec: m.timestamp_sec,
+          rank: m.rank,
+          sentiment: m.sentiment,
+          quote: m.quote,
+        }),
+      );
+    return { ...toSummary(row), mentions };
+  }
+
+  /** Runs started since `since` (ms). For the daily limit. */
+  runsSince(since: number): number {
+    return this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM runs WHERE started_at >= ?`, since).one().n;
+  }
+
+  insertVideo(videoId: string, url: string, notes: string | null, now: number): void {
+    this.sql.exec(
+      `INSERT INTO videos (id, url, notes, status, submitted_at, updated_at) VALUES (?, ?, ?, 'queued', ?, ?)`,
+      videoId,
+      url,
+      notes,
+      now,
+      now,
+    );
+  }
+
+  /** Record a new run before it starts, so callbacks can find the video by workflow id. */
+  startRun(videoId: string, workflowId: string, now: number): void {
+    this.transaction(() => {
+      this.sql.exec(`INSERT INTO runs (workflow_id, video_id, started_at) VALUES (?, ?, ?)`, workflowId, videoId, now);
+      this.sql.exec(
+        `UPDATE videos SET workflow_id = ?, status = 'queued', fail_reason = NULL, updated_at = ? WHERE id = ?`,
+        workflowId,
+        now,
+        videoId,
+      );
+    });
+  }
+
+  setNotes(videoId: string, notes: string | null, now: number): boolean {
+    if (!this.videoRow(videoId)) return false;
+    this.transaction(() => {
+      this.sql.exec(`UPDATE videos SET notes = ?, updated_at = ? WHERE id = ?`, notes, now, videoId);
+      this.rebuildFts(this.itemIdsForVideo(videoId));
+    });
+    return true;
+  }
+
+  /** Returns false when the run is no longer the video's current run. */
+  setMetadata(videoId: string, workflowId: string, meta: VideoMeta, now: number): boolean {
+    const row = this.videoRow(videoId);
+    if (!row || row.workflow_id !== workflowId) return false;
+    this.sql.exec(
+      `UPDATE videos SET title = ?, channel = ?, duration_sec = ?, status = 'running', updated_at = ? WHERE id = ?`,
+      meta.title,
+      meta.channel,
+      meta.durationSec,
+      now,
+      videoId,
+    );
+    return true;
+  }
+
+  markRunning(workflowId: string, now: number): void {
+    this.sql.exec(
+      `UPDATE videos SET status = 'running', updated_at = ? WHERE workflow_id = ? AND status = 'queued'`,
+      now,
+      workflowId,
+    );
+  }
+
+  /** Mark the video of this run as failed. Returns the video id, or null for a stale run. */
+  markFailed(workflowId: string, reason: string, now: number): string | null {
+    const row = this.sql.exec<{ id: string; status: VideoStatus }>(
+      `SELECT id, status FROM videos WHERE workflow_id = ?`,
+      workflowId,
+    ).toArray()[0];
+    if (!row || row.status === "done" || row.status === "not_reco") return null;
+    this.sql.exec(
+      `UPDATE videos SET status = 'failed', fail_reason = ?, updated_at = ? WHERE id = ?`,
+      reason,
+      now,
+      row.id,
+    );
+    return row.id;
+  }
+
+  /**
+   * Replace the video's results with this run's extraction.
+   * `itemIds[i]` is the id for `extraction.items[i]`.
+   * Returns null when the run is stale (a newer run replaced it).
+   */
+  saveResults(
+    videoId: string,
+    workflowId: string,
+    extraction: Extraction,
+    itemIds: string[],
+    now: number,
+  ): { items: number } | null {
+    const row = this.videoRow(videoId);
+    if (!row || row.workflow_id !== workflowId) return null;
+
+    return this.transaction(() => {
+      const previous = this.itemIdsForVideo(videoId);
+      this.sql.exec(`DELETE FROM mentions WHERE video_id = ?`, videoId);
+
+      const saved = new Set<string>();
+      extraction.items.forEach((item, i) => {
+        const id = itemIds[i]!;
+        this.sql.exec(
+          `INSERT INTO items (id, type, title, year, creators, resolved, added_at)
+           VALUES (?, ?, ?, ?, ?, 0, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             year = COALESCE(items.year, excluded.year),
+             creators = COALESCE(items.creators, excluded.creators)`,
+          id,
+          item.type,
+          item.title,
+          item.yearHint,
+          item.creator,
+          now,
+        );
+        this.sql.exec(
+          `INSERT OR REPLACE INTO mentions (item_id, video_id, timestamp_sec, rank, sentiment, quote)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          id,
+          videoId,
+          item.timestampSec,
+          item.rank,
+          item.sentiment,
+          item.quote,
+        );
+        saved.add(id);
+      });
+
+      this.sql.exec(
+        `UPDATE videos SET status = ?, is_reco = ?, domains = ?, reason = ?, fail_reason = NULL, updated_at = ?
+         WHERE id = ?`,
+        extraction.isReco ? "done" : "not_reco",
+        extraction.isReco ? 1 : 0,
+        JSON.stringify(extraction.domains),
+        extraction.reason,
+        now,
+        videoId,
+      );
+
+      // Items from the old run that no video mentions now, and that the user never touched.
+      const dropped = previous.filter((id) => !saved.has(id));
+      for (const id of dropped) {
+        this.sql.exec(
+          `DELETE FROM items WHERE id = ?
+             AND NOT EXISTS (SELECT 1 FROM mentions WHERE item_id = ?)
+             AND status = 'saved' AND rating IS NULL AND note IS NULL`,
+          id,
+          id,
+        );
+      }
+      this.rebuildFts([...new Set([...previous, ...saved])]);
+      return { items: saved.size };
+    });
+  }
+
+  private itemIdsForVideo(videoId: string): string[] {
+    return this.sql
+      .exec<{ item_id: string }>(`SELECT item_id FROM mentions WHERE video_id = ?`, videoId)
+      .toArray()
+      .map((r) => r.item_id);
+  }
+
+  /** Rewrite the FTS rows of these items. Context = mention quotes + notes of those videos. */
+  private rebuildFts(itemIds: string[]): void {
+    for (const id of itemIds) {
+      this.sql.exec(`DELETE FROM items_fts WHERE item_id = ?`, id);
+      const item = this.sql.exec<{
+        title: string;
+        creators: string | null;
+        genres: string | null;
+        synopsis: string | null;
+      }>(`SELECT title, creators, genres, synopsis FROM items WHERE id = ?`, id).toArray()[0];
+      if (!item) continue;
+      const context = this.sql
+        .exec<{ quote: string | null; notes: string | null }>(
+          `SELECT m.quote, v.notes FROM mentions m JOIN videos v ON v.id = m.video_id WHERE m.item_id = ?`,
+          id,
+        )
+        .toArray()
+        .flatMap((r) => [r.quote, r.notes])
+        .filter((s): s is string => !!s)
+        .join("\n");
+      this.sql.exec(
+        `INSERT INTO items_fts (item_id, title, creators, genres, synopsis, context) VALUES (?, ?, ?, ?, ?, ?)`,
+        id,
+        item.title,
+        item.creators ?? "",
+        item.genres ?? "",
+        item.synopsis ?? "",
+        context,
+      );
+    }
+  }
+}

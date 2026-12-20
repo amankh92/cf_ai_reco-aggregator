@@ -1,0 +1,48 @@
+import type { Profile, VideoActionError, VideoDetail, VideoSummary } from "../shared/types";
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: VideoActionError | "unauthorized" | "unknown",
+  ) {
+    super(code);
+  }
+}
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    ...init,
+    headers: init?.body ? { "content-type": "application/json" } : undefined,
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new ApiError(res.status, (body.error as ApiError["code"]) ?? "unknown");
+  }
+  return (await res.json()) as T;
+}
+
+export const api = {
+  me: () => call<Profile>("/api/me"),
+  videos: () => call<VideoSummary[]>("/api/videos"),
+  video: (id: string) => call<VideoDetail>(`/api/videos/${encodeURIComponent(id)}`),
+  submit: (url: string, notes: string) =>
+    call<VideoSummary>("/api/videos", { method: "POST", body: JSON.stringify({ url, notes }) }),
+  saveNotes: (id: string, notes: string) =>
+    call<VideoSummary>(`/api/videos/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ notes }) }),
+  reanalyze: (id: string) =>
+    call<VideoSummary>(`/api/videos/${encodeURIComponent(id)}/reanalyze`, { method: "POST" }),
+};
+
+const MESSAGES: Record<string, string> = {
+  invalid_url: "That is not a YouTube video link.",
+  notes_too_long: "Notes can be at most 2000 characters.",
+  daily_limit: "You reached today's limit of video runs. Try again tomorrow.",
+  not_found: "That video is not in your library.",
+  busy: "This video is still being analyzed.",
+  unauthorized: "Your session ended. Reload the page to sign in.",
+};
+
+export function errorMessage(err: unknown): string {
+  if (err instanceof ApiError) return MESSAGES[err.code] ?? `Something went wrong (${err.status}).`;
+  return "Something went wrong. Check your connection.";
+}

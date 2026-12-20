@@ -7,12 +7,9 @@ Design: [`docs/DESIGN.md`](docs/DESIGN.md).
 
 ## Status
 
-Phase 1 (skeleton) is done:
-
-- Worker with Static Assets (React SPA) and Hono routes.
-- Access JWT middleware. It fails closed when Access is not configured.
-- `UserAgent` Durable Object, named by the user's email, with the SQLite schema.
-- `GET /api/me` and the `/agents/me` WebSocket.
+- **Phase 1 (skeleton):** Worker with Static Assets and Hono routes, Access JWT middleware (fails closed), `UserAgent` Durable Object per email with SQLite schema, `/agents/me` WebSocket.
+- **Phase 2 (pipeline):** submit a YouTube link with optional notes → `VideoPipeline` Workflow → YouTube metadata → one Gemini Helium call that decides and extracts → results saved in the user's SQLite. Live progress over the agent WebSocket. Notes editing and re-analyze. Daily run limit.
+- Next: Phase 3 (catalog resolution), Phase 4 (chat agent).
 
 ## Local development
 
@@ -23,6 +20,10 @@ npm run dev
 ```
 
 Access does not run locally. The Worker uses `DEV_AUTH_EMAIL` only when the request host is `localhost` or `127.0.0.1`.
+
+Put `YOUTUBE_API_KEY` and `GEMINI_API_KEY` in `.dev.vars` to run the pipeline. With `AI_GATEWAY_ID` empty, the Worker calls the Gemini API directly.
+
+The `AI` binding always runs remotely, even in `npm run dev`, so Wrangler needs one Cloudflare account. If you are logged in to more than one, set `account_id` in `wrangler.jsonc` or export `CLOUDFLARE_ACCOUNT_ID`.
 
 Checks:
 
@@ -49,6 +50,11 @@ The app runs on its `workers.dev` URL, protected by Cloudflare Access. No custom
    - Policy: Allow, Include "Everyone" (or a list of emails). The default may allow only your Cloudflare account emails.
    - Login methods: One-time PIN only. Turn on instant auth.
 6. Keep the account on the Zero Trust Free plan (50 seats) and leave "User seat expiration" off. That gives a hard limit of 50 users.
+7. Pipeline:
+   - Create an AI Gateway (AI → AI Gateway) and put its name in `AI_GATEWAY_ID`. Store the Gemini key on the gateway (BYOK), or set it as a secret.
+   - `npx wrangler secret put YOUTUBE_API_KEY`
+   - `npx wrangler secret put GEMINI_API_KEY` (skip with BYOK on the gateway)
+   - `npx wrangler secret put AI_GATEWAY_TOKEN` (only if the gateway has authentication on)
 
 To move to a custom domain later, add a route in `wrangler.jsonc`, protect that hostname with Access, and set `workers_dev` to `false`. No code changes.
 

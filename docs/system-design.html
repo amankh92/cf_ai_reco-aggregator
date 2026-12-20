@@ -425,10 +425,6 @@ CREATE TABLE lookups (          -- catalog match cache
     "run_worker_first": ["/api/*", "/agents/*"]
   },
   "ai": { "binding": "AI" },
-  "ratelimits": [
-    { "name": "SUBMIT_LIMIT", "namespace_id": "1001",
-      "simple": { "limit": 10, "period": 60 } }
-  ],
   "workflows": [
     { "name": "video-pipeline", "binding": "VIDEO_PIPELINE",
       "class_name": "VideoPipeline" }
@@ -479,7 +475,7 @@ const prims=[
  ['Per-user data, progress, chat','UserAgent (Agents SDK, SQLite Durable Object) + PiHarness','Hundreds of rows per user. Chat tools read local SQLite.'],
  ['Extraction pipeline','Workflows (AgentWorkflow)','Durable steps, retries per step, progress back to the agent.'],
  ['Video analysis','Gemini Helium through AI Gateway','Reads a public YouTube URL directly. Gateway adds logs and cost tracking.'],
- ['Submission limit','Rate Limiting binding','Key: the user email. The main control on Gemini cost.']
+ ['Submission limit','Daily run count in the user\'s SQLite','DAILY_RUN_LIMIT runs per 24 h, re-analyze included. The main control on Gemini cost.']
 ];
 $('prims').innerHTML=prims.map(r=>'<tr>'+r.map(c=>'<td>'+esc(c)+'</td>').join('')+'</tr>').join('');
 
