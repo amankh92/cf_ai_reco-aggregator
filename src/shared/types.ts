@@ -96,7 +96,9 @@ export type VideoActionError =
   | "not_found"
   | "busy"
   | "invalid_match"
-  | "catalog_unavailable";
+  | "catalog_unavailable"
+  /** Clear all data refused: a video is still queued or running. */
+  | "runs_active";
 
 // ---- Chat ------------------------------------------------------------------
 

@@ -414,6 +414,7 @@ The UI shows one status line per video, updated at each workflow step:
 | PATCH | `/api/items/:id` | Update status, rating, note |
 | GET | `/api/catalog/search?type=&q=` | Catalog candidates for the fix-match panel |
 | POST | `/api/items/:id/resolve` | Fix an unresolved or wrong match: `{ source, sourceId, type }` or `{ none: true }` |
+| DELETE | `/api/data` | Clear all data: videos, items, mentions, search rows, lookup cache; resets the chat. Keeps the daily limit rows. 409 `runs_active` while a video runs |
 | GET | `/api/data/tables` | Data tab: app tables with row counts and columns |
 | GET | `/api/data/tables/:name?offset=` | Data tab: 100 rows of one app table, newest first, plus `total` |
 | POST | `/api/sql` | Data tab: `{ query }` → `{ columns, rows, truncated }`; refused or failed → 400 `{ error, message }` |

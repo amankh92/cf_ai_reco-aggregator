@@ -44,6 +44,7 @@ const STATUS: Record<VideoActionError, 400 | 404 | 409 | 429 | 502> = {
   invalid_match: 400,
   not_found: 404,
   busy: 409,
+  runs_active: 409,
   daily_limit: 429,
   catalog_unavailable: 502,
 };
@@ -86,6 +87,9 @@ async function readJson(c: Context<AppEnv>): Promise<Record<string, unknown>> {
 app.get("/api/me", async (c) => c.json(await (await userAgent(c)).getProfile()));
 
 app.get("/api/videos", async (c) => c.json(await (await userAgent(c)).listVideos()));
+
+// Delete the whole library and the chat. The daily limits stay.
+app.delete("/api/data", async (c) => reply(c, await (await userAgent(c)).clearAllData()));
 
 // Data tab: the app tables, one page of a table, and read-only SQL on the user's own database.
 app.get("/api/data/tables", async (c) => c.json(await (await userAgent(c)).dataTables()));
