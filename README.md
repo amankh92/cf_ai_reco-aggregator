@@ -1,88 +1,68 @@
 # Reco aggregator
 
-Extracts book, movie and TV recommendations from YouTube videos and lets each user chat with their library.
-Runs on Cloudflare: one Worker, one `UserAgent` Durable Object per user, Cloudflare Access for login.
+Paste a YouTube link. Gemini watches the video, decides whether it recommends books, movies or TV shows, and lists them. Each item is matched against TMDB, Open Library and Google Books and saved in your own library. Then you can ask questions about your library in a chat, or explore it with SQL.
 
-Design: [`docs/DESIGN.md`](docs/DESIGN.md).
+Built entirely on Cloudflare: Workers, Durable Objects, Workflows, AI Gateway and Access, with a [Pi harness](https://developers.cloudflare.com/agents/) chat agent.
 
-## Status
+**Live app:** https://reco-aggregator.aman-khandelwal1.workers.dev. Sign in with any email address and the one-time code Access sends you.
 
-- **Phase 1 (skeleton):** Worker with Static Assets and Hono routes, Access JWT middleware (fails closed), `UserAgent` Durable Object per email with SQLite schema, `/agents/me` WebSocket.
-- **Phase 2 (pipeline):** submit a YouTube link with optional notes → `VideoPipeline` Workflow → YouTube metadata → one Gemini Helium call that decides and extracts → results saved in the user's SQLite. Live progress over the agent WebSocket. Notes editing and re-analyze. Daily run limit.
-- **Phase 3 (catalog matching):** each extracted item is matched against TMDB (movies, TV), Open Library and Google Books (books), with a lookup cache in the user's SQLite and a short Gemini pick for unclear scores. Posters, catalog links, "Find match" / "Wrong match?" to fix a match by hand, TMDB attribution.
-- **Phase 4 (chat agent):** a Pi harness (`agents/harness/pi`, pi-durable 1.10) inside each user's `UserAgent`, on the same SQLite. Gemini Helium through AI Gateway with the binding (the gateway holds the key). Ten tools for agentic full-text search, filters, stats, details with timestamped citations, discover (TMDB, Open Library), and updates. Chat panel over the agent WebSocket with streaming, tool steps, Stop and Try again.
-- **Phase 5 (hardening):** daily chat limit (`DAILY_CHAT_LIMIT`) and one answer at a time, 16 KB API body limit, `no-store`/`nosniff` on API responses, CSP and security headers on the SPA (`public/_headers`), clients cannot write the synced state, Retry on failed videos, `npm run smoke`.
-- **Data tab:** browse the app tables and run read-only SQL on your own database. One statement, always inside a rolled-back transaction, up to 1,000 rows, CSV export, example queries and history.
+## Assignment components
 
-## Local development
+This is my submission for the optional assignment in Cloudflare's Software Engineer posting: an AI-powered application on Cloudflare.
+
+| Required component | How this app provides it |
+|---|---|
+| **LLM** | Gemini Helium through Cloudflare **AI Gateway**: it watches each video and extracts the recommendations, picks catalog matches when the score is unclear, and powers the chat agent. |
+| **Workflow / coordination** | A Cloudflare **Workflow** (`VideoPipeline`) runs each analysis as durable, retried steps: metadata → Gemini extraction → catalog matching → save. One **Durable Object** per user coordinates runs, limits, live progress and the chat. |
+| **User input via chat** | A chat panel talks over WebSocket to a **Pi harness** agent in the user's Durable Object. The agent uses ten tools: full-text search, filters, stats, item details with timestamped citations, discovery of similar titles, and updates. Users also submit YouTube links with notes that steer the extraction. |
+| **Memory or state** | Each user's **Durable Object SQLite** holds their videos, items, mentions (where and how each video recommended an item), a search index and a catalog cache. The chat history is kept in the same database, and live job progress is synced to every open tab. |
+
+## Features
+
+- **Email sign-in** with Cloudflare Access One-time PIN. Every user gets a private library.
+- **Video analysis** with optional notes ("only books for a 10-year-old"). Videos up to 3 hours are split into parts. Live progress shows each step.
+- **Catalog matching** with posters, links and years. Wrong matches can be fixed by hand, and the fix is remembered.
+- **Chat** that searches your library, cites the video and the timestamp, updates items, and suggests similar titles. Stop, Try again and New chat.
+- **Data tab:** browse your tables and run read-only SQL, with example queries, history and CSV export. Every query runs in a transaction that is always rolled back.
+- **Run history** with live status, and **Clear all data** to start over.
+- **Cost and safety limits:** 50 users, daily limits per user, a CSP, and verified Access JWTs.
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | How to use the app: sign in, add videos, fix matches, chat, Data tab, limits |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | The system as built: diagrams, flows, data model, security, testing |
+| [docs/DESIGN.md](docs/DESIGN.md) | The design document: every decision, the alternatives and the reasons |
+| [docs/DEPLOY.md](docs/DEPLOY.md) | Local development, tests, and deploying your own copy |
+| [PROMPTS.md](PROMPTS.md) | My prompt history: the app was built with Claude Code (AI-assisted) |
+
+## Stack
+
+| Layer | Technology |
+|---|---|
+| Hosting | Cloudflare Workers with Static Assets (`workers.dev`) |
+| Login | Cloudflare Access, One-time PIN |
+| API | Hono 5 |
+| Per-user state | Agents SDK `Agent` (SQLite-backed Durable Object) |
+| Pipeline | Cloudflare Workflows (`AgentWorkflow`) |
+| Chat agent | Pi harness (`agents/harness/pi`, pi-durable 1.10) |
+| Models | Gemini Helium through Cloudflare AI Gateway |
+| Catalogs | TMDB, Open Library, Google Books |
+| Frontend | React 19, Vite 8, `@cloudflare/vite-plugin` |
+| Tests | Vitest (151 unit tests) and an end-to-end smoke script |
+
+## Quick start
 
 ```sh
 npm install
-cp .dev.vars.example .dev.vars   # set DEV_AUTH_EMAIL
+cp .dev.vars.example .dev.vars   # add your API keys and DEV_AUTH_EMAIL
 npm run dev
+npm test
 ```
 
-Access does not run locally. The Worker uses `DEV_AUTH_EMAIL` only when the request host is `localhost` or `127.0.0.1`.
+See [docs/DEPLOY.md](docs/DEPLOY.md) for the keys, the Access setup and deployment.
 
-Put `YOUTUBE_API_KEY` in `.dev.vars`, plus either `AI_GATEWAY_TOKEN` (the gateway holds the Gemini key, BYOK) or `GEMINI_API_KEY` (with `AI_GATEWAY_ID` empty, the pipeline calls the Gemini API directly). `TMDB_API_KEY` (the API Read Access Token) matches movies and TV; `GOOGLE_BOOKS_API_KEY` is optional. The chat always goes through the AI Gateway in `AI_GATEWAY_ID`, using the key stored there.
+## Credits
 
-The `AI` binding always runs remotely, even in `npm run dev`, so Wrangler needs one Cloudflare account. If you are logged in to more than one, set `account_id` in `wrangler.jsonc` or export `CLOUDFLARE_ACCOUNT_ID`.
-
-Once Access protects the `workers.dev` URL, that remote binding must pass Access too, or `npm run dev` fails with "no Access Service Token credentials were found". Create an Access service token, add a Service Auth policy for it to the Worker's Access app, and put its credentials in a git-ignored `.env` (the dev server reads it):
-
-```sh
-CLOUDFLARE_ACCESS_CLIENT_ID=...
-CLOUDFLARE_ACCESS_CLIENT_SECRET=...
-```
-
-The token gets past Access without a login, so keep it out of git and rotate it if it leaks.
-
-Checks:
-
-```sh
-npm test           # unit tests (Node)
-npm run typecheck  # generates worker-configuration.d.ts, then runs tsc
-npm run build
-npm run smoke      # against a running `npm run dev`: routes, limits, headers, WebSocket. No cost.
-npm run smoke -- --catalog --chat --video https://www.youtube.com/watch?v=RQ2nuEl7sa8   # adds paid end-to-end checks
-```
-
-The Workers Vitest pool (`@cloudflare/vitest-pool-workers`) supports Vitest 4 only, and this repo uses Vitest 5, so the Worker-level checks live in `scripts/smoke.mjs` instead.
-
-## Deploy and Cloudflare Access setup
-
-The app runs on its `workers.dev` URL, protected by Cloudflare Access. No custom domain is needed.
-
-1. Deploy once:
-   ```sh
-   npm run deploy
-   ```
-   The URL is live now, but the Access values in `wrangler.jsonc` are placeholders.
-   The Worker rejects every `/api` and `/agents` request with 401 until step 3. Only the empty SPA page loads.
-2. Dashboard → Workers & Pages → `reco-aggregator` → Settings → Domains & Routes → **Enable Cloudflare Access** on the `workers.dev` route.
-3. Copy the AUD tag and the team domain from the pop-up into `ACCESS_AUD` and `ACCESS_TEAM_DOMAIN` in `wrangler.jsonc`. Deploy again.
-   No pop-up? Set up Zero Trust first (dashboard → Zero Trust: pick a team name and the Free plan). If you cannot find the values, the Access login redirect for your URL holds both: the host is the team domain, and the `kid` parameter is the AUD tag.
-4. Zero Trust → Integrations → Identity providers → **Add new identity provider** → **One-time PIN**. New accounts do not have it by default.
-5. Zero Trust → Access controls → Applications → the Worker's app → **Edit**:
-   - Access policy: Allow, Include **Emails** (a list) or **Everyone**. Access emails a PIN only to addresses the policy allows.
-   - Identity providers: One-time PIN only. **Apply instant authentication** is optional (it needs exactly one provider).
-6. Keep the account on the Zero Trust Free plan (50 seats) and leave "User seat expiration" off. That gives a hard limit of 50 users.
-7. Pipeline and chat:
-   - Create an AI Gateway (AI → AI Gateway) and put its id in `AI_GATEWAY_ID`. Store the Google AI Studio key on the gateway (BYOK) and turn on Authenticated Gateway.
-   - `npx wrangler secret put YOUTUBE_API_KEY`
-   - `npx wrangler secret put AI_GATEWAY_TOKEN` (the pipeline calls the gateway URL; the chat uses the binding and needs no token)
-   - `npx wrangler secret put TMDB_API_KEY` (API Read Access Token)
-   - `npx wrangler secret put GOOGLE_BOOKS_API_KEY` (optional; avoids Google Books 429s)
-8. Cost limits on the AI Gateway (dashboard → AI → AI Gateway → your gateway → Settings):
-   - **Rate limiting:** for example 60 requests per minute, sliding. It caps every user together, chat and pipeline.
-   - **Spend limit / budget**, if your plan offers it: a monthly cap with an alert.
-   - Leave caching off: video requests differ per user (notes), and chat requests never repeat.
-   - Per user, the app limits video runs (`DAILY_RUN_LIMIT`, 20) and chat messages (`DAILY_CHAT_LIMIT`, 60) per day. One chat message can make up to 12 model requests (`maxTurns`).
-   - Google's own quota still applies: the free AI Studio tier runs out quickly with the chat. Turn on billing for the key's project for real use.
-
-To move to a custom domain later, add a route in `wrangler.jsonc`, protect that hostname with Access, and set `workers_dev` to `false`. No code changes.
-
-## Notes
-
-- `@cloudflare/vite-plugin` is pinned to 1.72.x. Version 2 needs `cloudflare.config.ts` and no longer reads `wrangler.jsonc`.
-- `agents` and the `@earendil-works/*` packages (from Phase 4) must stay pinned. Pi Durable is experimental.
+Movie and TV data and images from [TMDB](https://www.themoviedb.org/). This product uses the TMDB API but is not endorsed or certified by TMDB. Book data from [Open Library](https://openlibrary.org/) and Google Books.

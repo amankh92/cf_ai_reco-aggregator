@@ -1,5 +1,7 @@
 # Reco Aggregator — Design (v6)
 
+> This is the design document from before and during the build. It records the decisions, the alternatives and the reasons, and has notes on what changed during implementation. For the system as built, see [ARCHITECTURE.md](ARCHITECTURE.md).
+
 The user posts a YouTube link. The system decides if the video recommends books, movies, or TV shows.
 If yes, it extracts each recommendation and resolves it against public catalogs.
 It stores the result in the user's own Durable Object. A chat agent answers questions about that data.
