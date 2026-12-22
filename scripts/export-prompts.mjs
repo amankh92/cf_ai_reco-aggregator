@@ -40,6 +40,7 @@ for (const name of fs.readdirSync(dir).filter((f) => f.endsWith(".jsonl"))) {
   const asks = new Set();
   const seen = new Set();
   const entries = [];
+  const parents = new Set(); // every parentUuid in the file: an entry listed here got a reply
   for (const line of fs.readFileSync(path.join(dir, name), "utf8").split("\n")) {
     if (!line) continue;
     let j;
@@ -48,6 +49,7 @@ for (const name of fs.readdirSync(dir).filter((f) => f.endsWith(".jsonl"))) {
     } catch {
       continue;
     }
+    if (j.parentUuid) parents.add(j.parentUuid);
     const content = j.message?.content;
     if (Array.isArray(content)) {
       for (const p of content) {
@@ -66,8 +68,18 @@ for (const name of fs.readdirSync(dir).filter((f) => f.endsWith(".jsonl"))) {
     const images = Array.isArray(content) ? content.filter((p) => p.type === "image").length : 0;
     if (!text && !images) continue;
     if (/^<(command-|local-command|system-reminder|task-notification)/.test(text)) continue;
-    entries.push({ ts: j.timestamp, kind: "prompt", text, images });
+    entries.push({ ts: j.timestamp, kind: "prompt", text, images, uuid: j.uuid, parent: j.parentUuid });
   }
+  // An edited or rewound prompt stays in the transcript as a branch with no reply,
+  // next to the later prompt that replaced it (same parent). Leave the replaced one out.
+  const replaced = (e) =>
+    e.kind === "prompt" &&
+    e.parent &&
+    !parents.has(e.uuid) &&
+    entries.some((o) => o !== e && o.kind === "prompt" && o.parent === e.parent && o.ts > e.ts);
+  const kept = entries.filter((e) => !replaced(e));
+  entries.length = 0;
+  entries.push(...kept);
   if (entries.some((e) => e.kind === "prompt")) sessions.set(name, entries.sort((a, b) => a.ts.localeCompare(b.ts)));
 }
 
