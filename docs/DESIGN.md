@@ -373,6 +373,20 @@ Implementation notes (Phase 4):
 
 ---
 
+## 8b. Data tab: browse tables and run read-only SQL
+
+A second tab next to Videos. The chat panel stays beside both tabs. Mockups: the "Reco aggregator: Data tab mockups" design canvas.
+
+- **Tables:** the app tables `videos`, `items`, `mentions` and `lookups`, with row counts and columns (`PRAGMA table_info`). Browse one 100 rows at a time, newest first (`ORDER BY rowid DESC`). Table names come from a fixed list, never from the request. Internal tables (Pi harness, Agents SDK, `runs`, `chat_turns`) are not listed, but SQL can read them: they hold only that user's data and no keys.
+- **SQL editor:** a text box (Ctrl+Enter runs), four example queries, results grid, row count and round-trip time (measured in the browser: Workers clocks do not advance during synchronous work), CSV export, and the last 20 queries in `localStorage` per user.
+- **Where it runs:** `POST /api/sql` → `UserAgent.runSql` → that user's own SQLite. No user can reach another user's data.
+- **Read-only, in two layers** (`src/worker/agent/sql.ts`):
+  1. A scanner that skips strings, quoted names and comments accepts one statement starting with `SELECT`, `WITH`, `EXPLAIN` or `VALUES`. It gives a clear early message.
+  2. The real guarantee: every query runs inside `ctx.storage.transactionSync` and the callback always throws, so the transaction rolls back. SQLite allows writes after `WITH` (`WITH x AS (…) DELETE …`); such a query passes the scanner, runs, and changes nothing. Tested in the Workers runtime: the delete returned its rows and the count stayed the same.
+- **Limits:** queries ≤ 10,000 characters; results stop at 1,000 rows (`truncated`); cells over 500 characters are shortened; blobs show as `<blob N bytes>`.
+- **Slow queries:** a Durable Object cannot interrupt a running SQLite statement. A heavy query (for example a large cross join with `COUNT(*)`) runs until the CPU limit stops it. It blocks only that user's own object.
+- **CSV:** quoted per RFC 4180; text starting with `= + - @` gets a leading `'` so spreadsheets do not run it as a formula.
+
 ## 9. Live progress
 
 The UI shows one status line per video, updated at each workflow step:
@@ -400,6 +414,9 @@ The UI shows one status line per video, updated at each workflow step:
 | PATCH | `/api/items/:id` | Update status, rating, note |
 | GET | `/api/catalog/search?type=&q=` | Catalog candidates for the fix-match panel |
 | POST | `/api/items/:id/resolve` | Fix an unresolved or wrong match: `{ source, sourceId, type }` or `{ none: true }` |
+| GET | `/api/data/tables` | Data tab: app tables with row counts and columns |
+| GET | `/api/data/tables/:name?offset=` | Data tab: 100 rows of one app table, newest first, plus `total` |
+| POST | `/api/sql` | Data tab: `{ query }` → `{ columns, rows, truncated }`; refused or failed → 400 `{ error, message }` |
 | WS | `/agents/me` | Progress state + chat (`chat_send`, `chat_stop`, `chat_retry` → `{ type: "chat", chat }`) |
 
 Each `/api/*` handler calls an RPC method on the caller's `UserAgent`.

@@ -3,8 +3,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChatClientFrame, ChatServerFrame, ChatView, JobProgress, Profile, UserState, VideoSummary } from "../shared/types";
 import { api, errorMessage } from "./api";
 import { Chat } from "./Chat";
+import { DataTab } from "./DataTab";
 import { SubmitForm } from "./SubmitForm";
 import { VideoList } from "./VideoList";
+
+type Tab = "videos" | "data";
+const tabFromHash = (): Tab => (location.hash === "#data" ? "data" : "videos");
 
 type Load = { kind: "loading" } | { kind: "ready"; profile: Profile } | { kind: "error"; message: string };
 
@@ -20,6 +24,13 @@ export function App() {
   const [chat, setChat] = useState<ChatView | null>(null);
   const [connected, setConnected] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>(tabFromHash);
+
+  useEffect(() => {
+    const onHash = () => setTab(tabFromHash());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
 
   const refresh = useCallback(async () => {
     try {
@@ -84,7 +95,19 @@ export function App() {
   return (
     <main>
       <header>
-        <h1>Reco aggregator</h1>
+        <div className="brand">
+          <h1>Reco aggregator</h1>
+          {load.kind === "ready" && (
+            <nav className="tabs" aria-label="Sections">
+              <a href="#videos" aria-current={tab === "videos" ? "page" : undefined}>
+                Videos
+              </a>
+              <a href="#data" aria-current={tab === "data" ? "page" : undefined}>
+                Data
+              </a>
+            </nav>
+          )}
+        </div>
         {load.kind === "ready" && (
           <nav>
             <span>{load.profile.email}</span>
@@ -99,8 +122,14 @@ export function App() {
         <>
           <div className="layout">
             <div className="library-col">
-              <SubmitForm onSubmitted={onSubmitted} />
-              <VideoList videos={videos} jobs={jobs} finished={finished} onChanged={refresh} />
+              {tab === "videos" ? (
+                <>
+                  <SubmitForm onSubmitted={onSubmitted} />
+                  <VideoList videos={videos} jobs={jobs} finished={finished} onChanged={refresh} />
+                </>
+              ) : (
+                <DataTab email={load.profile.email} finished={finished} />
+              )}
             </div>
             <Chat chat={chat} connected={connected} send={sendChat} notice={notice} />
           </div>

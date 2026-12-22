@@ -1,7 +1,9 @@
 import type {
   CatalogCandidate,
+  DataTableInfo,
   ItemType,
   Profile,
+  SqlResponse,
   VideoActionError,
   VideoDetail,
   VideoSummary,
@@ -28,6 +30,20 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
+/** Data tab calls: a refused or failed query comes back as a message, not an exception. */
+async function sqlCall(path: string, init?: RequestInit): Promise<SqlResponse> {
+  const res = await fetch(path, {
+    ...init,
+    headers: init?.body ? { "content-type": "application/json" } : undefined,
+  });
+  const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (res.ok) return { ok: true, result: body as never };
+  if (typeof body.message === "string" && typeof body.error === "string") {
+    return { ok: false, error: body.error as never, message: body.message };
+  }
+  throw new ApiError(res.status, (body.error as ApiError["code"]) ?? "unknown");
+}
+
 export const api = {
   me: () => call<Profile>("/api/me"),
   videos: () => call<VideoSummary[]>("/api/videos"),
@@ -38,6 +54,10 @@ export const api = {
     call<VideoSummary>(`/api/videos/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ notes }) }),
   reanalyze: (id: string) =>
     call<VideoSummary>(`/api/videos/${encodeURIComponent(id)}/reanalyze`, { method: "POST" }),
+  dataTables: () => call<DataTableInfo[]>("/api/data/tables"),
+  browseData: (name: string, offset: number) =>
+    sqlCall(`/api/data/tables/${encodeURIComponent(name)}?offset=${offset}`),
+  runSql: (query: string) => sqlCall("/api/sql", { method: "POST", body: JSON.stringify({ query }) }),
   searchCatalog: (type: ItemType, q: string) =>
     call<CatalogCandidate[]>(`/api/catalog/search?${new URLSearchParams({ type, q })}`),
   resolveItem: (itemId: string, pick: Pick<CatalogCandidate, "source" | "sourceId" | "type"> | null) =>

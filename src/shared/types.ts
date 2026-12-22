@@ -135,3 +135,25 @@ export type ChatClientFrame =
 
 /** Server → browser chat frames: the chat, or a notice for one tab (limit reached, busy). */
 export type ChatServerFrame = { type: "chat"; chat: ChatView } | { type: "chat_notice"; message: string };
+
+/** Data tab: one cell of a query result. Long text arrives shortened. */
+export type SqlCell = string | number | null;
+
+export interface SqlResult {
+  columns: string[];
+  rows: SqlCell[][];
+  /** More rows exist than were returned. */
+  truncated: boolean;
+  /** Row count of the whole table, when browsing one. */
+  total?: number;
+}
+
+export type SqlError = "empty" | "too_long" | "multiple" | "read_only" | "sql_error" | "unknown_table";
+
+export type SqlResponse = { ok: true; result: SqlResult } | { ok: false; error: SqlError; message: string };
+
+export interface DataTableInfo {
+  name: string;
+  rows: number;
+  columns: { name: string; type: string; pk: boolean }[];
+}

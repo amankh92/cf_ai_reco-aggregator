@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Sql } from "../src/worker/agent/store";
+import type { RawSql } from "../src/worker/agent/sql";
 
 /** Adapter: node:sqlite behind the same interface as Durable Object SqlStorage. */
 export function nodeSql(db: DatabaseSync): { sql: Sql; tx: <T>(fn: () => T) => T } {
@@ -31,3 +32,17 @@ export function nodeSql(db: DatabaseSync): { sql: Sql; tx: <T>(fn: () => T) => T
   return { sql, tx };
 }
 
+
+/** Adapter: node:sqlite behind the cursor shape (column names, array rows) the Data tab uses. */
+export function nodeRawSql(db: DatabaseSync): RawSql {
+  return {
+    exec(query: string, ...bindings: unknown[]) {
+      const stmt = db.prepare(query);
+      stmt.setReturnArrays(true);
+      const columnNames = stmt.columns().map((c) => c.name);
+      let iterator: IterableIterator<unknown[]> | undefined;
+      const raw = () => (iterator ??= stmt.iterate(...(bindings as never[])) as unknown as IterableIterator<unknown[]>);
+      return { columnNames, raw };
+    },
+  };
+}
