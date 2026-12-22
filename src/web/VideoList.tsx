@@ -34,6 +34,17 @@ function stageText(video: VideoSummary, job: JobProgress | undefined): string {
   }
 }
 
+const TIME = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const DATE_TIME = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+/** When a video was added: "Today, 6:41 PM", "Yesterday, 9:05 AM", else the date and time. */
+export function formatAdded(ms: number, now = Date.now()): string {
+  const day = (t: number) => new Date(t).toDateString();
+  if (day(ms) === day(now)) return `Today, ${TIME.format(ms)}`;
+  if (day(ms) === day(now - 86_400_000)) return `Yesterday, ${TIME.format(ms)}`;
+  return DATE_TIME.format(ms);
+}
+
 export function formatTime(sec: number): string {
   const h = Math.floor(sec / 3600);
   const m = Math.floor((sec % 3600) / 60);
@@ -50,30 +61,52 @@ interface ListProps {
 
 export function VideoList({ videos, jobs, finished, onChanged }: ListProps) {
   const [open, setOpen] = useState<string | null>(null);
-  if (videos.length === 0) {
-    return <p className="empty">No videos yet. Add a YouTube link above.</p>;
-  }
+  const running = videos.filter((v) => RUNNING.has(v.status));
+  const earlier = videos.filter((v) => !RUNNING.has(v.status));
+
+  const row = (v: VideoSummary) => (
+    <li key={v.id} className={`status-${v.status}`}>
+      <button
+        type="button"
+        className="video-head"
+        aria-expanded={open === v.id}
+        onClick={() => setOpen(open === v.id ? null : v.id)}
+      >
+        <span className="title">{v.title ?? v.url}</span>
+        <span className="meta">
+          {v.channel && <>{v.channel} · </>}
+          Added <time dateTime={new Date(v.submittedAt).toISOString()}>{formatAdded(v.submittedAt)}</time>
+        </span>
+        <span className="chip">
+          {RUNNING.has(v.status) && <span className="spinner" aria-hidden="true" />}
+          {stageText(v, jobs[v.id])}
+        </span>
+      </button>
+      {open === v.id && <VideoPanel id={v.id} finished={finished} onChanged={onChanged} />}
+    </li>
+  );
+
   return (
-    <ul className="videos">
-      {videos.map((v) => (
-        <li key={v.id} className={`status-${v.status}`}>
-          <button
-            type="button"
-            className="video-head"
-            aria-expanded={open === v.id}
-            onClick={() => setOpen(open === v.id ? null : v.id)}
-          >
-            <span className="title">{v.title ?? v.url}</span>
-            <span className="meta">{v.channel}</span>
-            <span className="chip">
-              {RUNNING.has(v.status) && <span className="spinner" aria-hidden="true" />}
-              {stageText(v, jobs[v.id])}
-            </span>
-          </button>
-          {open === v.id && <VideoPanel id={v.id} finished={finished} onChanged={onChanged} />}
-        </li>
-      ))}
-    </ul>
+    <section className="runs" aria-labelledby="runs-title">
+      <h2 id="runs-title">Run history</h2>
+      {videos.length === 0 && <p className="empty">No videos yet. Add a YouTube link above.</p>}
+      {running.length > 0 && (
+        <>
+          <h3>
+            Running now <span className="count">{running.length}</span>
+          </h3>
+          <ul className="videos">{running.map(row)}</ul>
+        </>
+      )}
+      {earlier.length > 0 && (
+        <>
+          <h3>
+            Earlier <span className="count">{earlier.length}</span>
+          </h3>
+          <ul className="videos">{earlier.map(row)}</ul>
+        </>
+      )}
+    </section>
   );
 }
 
