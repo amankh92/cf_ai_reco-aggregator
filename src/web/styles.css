@@ -133,3 +133,11 @@ button.primary { background: var(--ink); color: var(--bg); border-color: var(--i
 .status-done .chip { border-color: light-dark(#1a7f37, #3fb950); color: light-dark(#1a7f37, #56d364); background: light-dark(#eaf7ee, #0f2a1a); }
 .status-failed .chip { border-color: light-dark(#b42318, #ff8a7a); color: light-dark(#b42318, #ff8a7a); background: light-dark(#fdf0ee, #3a1712); }
 .status-not_reco .chip { color: light-dark(#4a5d74, #9fb3c8); }
+
+/* Clear all data */
+button.danger-link { margin-top: 0; color: light-dark(#b42318, #ff8a7a); }
+button.danger { background: light-dark(#b42318, #b42318); border-color: light-dark(#b42318, #ff8a7a); color: #fff; font-weight: 600; }
+.confirm-dialog { max-width: 440px; width: calc(100% - 32px); border: 1px solid var(--line); border-radius: 12px; padding: 20px; background: var(--bg); color: var(--ink); }
+.confirm-dialog::backdrop { background: rgb(0 0 0 / 0.5); }
+.confirm-dialog h2 { margin: 0 0 8px; font-size: 20px; }
+.confirm-dialog p { margin: 0 0 8px; }

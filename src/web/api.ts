@@ -54,6 +54,7 @@ export const api = {
     call<VideoSummary>(`/api/videos/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ notes }) }),
   reanalyze: (id: string) =>
     call<VideoSummary>(`/api/videos/${encodeURIComponent(id)}/reanalyze`, { method: "POST" }),
+  clearAllData: () => call<{ videos: number; items: number }>("/api/data", { method: "DELETE" }),
   dataTables: () => call<DataTableInfo[]>("/api/data/tables"),
   browseData: (name: string, offset: number) =>
     sqlCall(`/api/data/tables/${encodeURIComponent(name)}?offset=${offset}`),
@@ -77,6 +78,7 @@ const MESSAGES: Record<string, string> = {
   catalog_unavailable: "The catalog search is not available right now. Try again later.",
   unauthorized: "Your session ended. Reload the page to sign in.",
   too_large: "That request is too large.",
+  runs_active: "A video is still being analyzed. Wait until it finishes, then try again.",
 };
 
 export function errorMessage(err: unknown): string {

@@ -297,6 +297,18 @@ export class UserAgent extends Agent<Env, UserState> {
     return { ok: true, value: this.store.getVideo(videoId)! };
   }
 
+  /** Delete the whole library and start a new chat. Refused while a video runs. */
+  async clearAllData(): Promise<ActionResult<{ videos: number; items: number }>> {
+    if (this.store.hasActiveRuns()) return { ok: false, error: "runs_active" };
+    const counts = this.store.clearAll();
+    this.setState({ jobs: {} });
+    const session = this.harness.session();
+    this.clearingUntil = Date.now() + 5_000;
+    if (await session.busy()) await session.abort();
+    await session.reset();
+    return { ok: true, value: counts };
+  }
+
   async reanalyzeVideo(videoId: string): Promise<ActionResult<VideoSummary>> {
     const video = this.store.getVideo(videoId);
     if (!video) return { ok: false, error: "not_found" };

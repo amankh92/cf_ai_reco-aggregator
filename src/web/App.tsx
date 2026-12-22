@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChatClientFrame, ChatServerFrame, ChatView, JobProgress, Profile, UserState, VideoSummary } from "../shared/types";
 import { api, errorMessage } from "./api";
 import { Chat } from "./Chat";
+import { ClearData } from "./ClearData";
 import { DataTab } from "./DataTab";
 import { SubmitForm } from "./SubmitForm";
 import { VideoList } from "./VideoList";
@@ -111,6 +112,14 @@ export function App() {
         {load.kind === "ready" && (
           <nav>
             <span>{load.profile.email}</span>
+            <ClearData
+              onCleared={() => {
+                setVideos([]);
+                setJobs({});
+                void refresh();
+                setFinished((n) => n + 1);
+              }}
+            />
             <a href="/cdn-cgi/access/logout">Log out</a>
           </nav>
         )}

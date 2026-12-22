@@ -97,6 +97,29 @@ export class VideoStore {
     private readonly transaction: Transaction,
   ) {}
 
+  /** Whether any video is queued or running. */
+  hasActiveRuns(): boolean {
+    return (
+      this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM videos WHERE status IN ('queued', 'running')`).one().n > 0
+    );
+  }
+
+  /**
+   * Delete the whole library: videos, items, mentions, search rows and the
+   * lookup cache (manual fixes too). The daily limit rows (runs, chat_turns)
+   * stay, so clearing does not reset the limits.
+   */
+  clearAll(): { videos: number; items: number } {
+    return this.transaction(() => {
+      const videos = this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM videos`).one().n;
+      const items = this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM items`).one().n;
+      for (const table of ["mentions", "items_fts", "items", "lookups", "videos"]) {
+        this.sql.exec(`DELETE FROM ${table}`);
+      }
+      return { videos, items };
+    });
+  }
+
   /** Apply migrations that have not run yet. */
   migrate(): void {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS schema_meta (version INTEGER NOT NULL)`);

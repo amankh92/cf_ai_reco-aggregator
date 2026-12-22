@@ -184,6 +184,26 @@ describe("catalog matches", () => {
   });
 });
 
+describe("clear all", () => {
+  it("deletes the library and keeps the daily limit rows", () => {
+    store.insertVideo("vid1", "https://www.youtube.com/watch?v=vid1", null, 1000);
+    store.startRun("vid1", "wf1", 1000);
+    expect(store.hasActiveRuns()).toBe(true);
+    store.setMetadata("vid1", "wf1", { title: "Top books", channel: "C", durationSec: 600 }, 1100);
+    store.saveResults("vid1", "wf1", reco([item("Dune"), item("Emma")]), raws("raw:a", "raw:b"), 1200);
+    store.putLookup("book:zine::", null, 0);
+    store.recordChatTurn("chat:a", 1000);
+    expect(store.hasActiveRuns()).toBe(false);
+
+    expect(store.clearAll()).toEqual({ videos: 1, items: 2 });
+    expect(store.listVideos()).toEqual([]);
+    expect(store.profile("me@example.com")).toMatchObject({ videos: 0, items: 0 });
+    expect(store.getLookup("book:zine::", 0)).toEqual({ hit: false });
+    expect(store.runsSince(0)).toBe(1);
+    expect(store.chatTurnsSince(0)).toBe(1);
+  });
+});
+
 describe("chat turns", () => {
   it("counts accepted messages once and prunes old rows", () => {
     store.recordChatTurn("chat:a", 1000);
