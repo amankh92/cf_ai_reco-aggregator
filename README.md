@@ -27,6 +27,15 @@ Put `YOUTUBE_API_KEY` in `.dev.vars`, plus either `AI_GATEWAY_TOKEN` (the gatewa
 
 The `AI` binding always runs remotely, even in `npm run dev`, so Wrangler needs one Cloudflare account. If you are logged in to more than one, set `account_id` in `wrangler.jsonc` or export `CLOUDFLARE_ACCOUNT_ID`.
 
+Once Access protects the `workers.dev` URL, that remote binding must pass Access too, or `npm run dev` fails with "no Access Service Token credentials were found". Create an Access service token, add a Service Auth policy for it to the Worker's Access app, and put its credentials in a git-ignored `.env` (the dev server reads it):
+
+```sh
+CLOUDFLARE_ACCESS_CLIENT_ID=...
+CLOUDFLARE_ACCESS_CLIENT_SECRET=...
+```
+
+The token gets past Access without a login, so keep it out of git and rotate it if it leaks.
+
 Checks:
 
 ```sh
