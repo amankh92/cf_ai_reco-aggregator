@@ -68,6 +68,7 @@ export function projectChat(view: ViewLike): ChatView {
   const messages: ChatMessage[] = [];
   const toolIndex = new Map<string, ChatToolCall>();
   let lastUserEntry: number | undefined;
+  let resetAt: number | undefined;
 
   const assistant = (id: string | number): ChatMessage => {
     const last = messages.at(-1);
@@ -108,6 +109,8 @@ export function projectChat(view: ViewLike): ChatView {
     } else if (entry.kind === "pi.reset") {
       messages.length = 0;
       toolIndex.clear();
+      lastUserEntry = undefined;
+      resetAt = Number(entry.id);
     }
   }
 
@@ -134,9 +137,15 @@ export function projectChat(view: ViewLike): ChatView {
     msg.streaming = true;
   }
 
-  const failure = !busy && live.runFailure ? live.runFailure : undefined;
+  // A failure from before a reset (the user cleared the chat) belongs to the old conversation.
+  const firstVisible = view.entries.length ? Math.min(...view.entries.map((e) => Number(e.id))) : undefined;
+  const staleFailure = (f: NonNullable<LiveLike["runFailure"]>): boolean =>
+    messages.length === 0 ||
+    (resetAt !== undefined && (f.first === undefined || Number(f.first) < resetAt)) ||
+    (f.first !== undefined && firstVisible !== undefined && Number(f.first) < firstVisible);
+  const failure = !busy && live.runFailure && !staleFailure(live.runFailure) ? live.runFailure : undefined;
   let error: string | null = null;
-  if (failure && failure.reason !== "nothing_to_answer") {
+  if (failure && failure.reason !== "nothing_to_answer" && failure.reason !== "reset") {
     error = FAILURE_TEXT[failure.reason] ?? `The answer failed (${failure.reason}).`;
     if (failure.detail && failure.reason === "model_error") error += ` ${failure.detail.slice(0, 200)}`;
   }

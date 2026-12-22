@@ -131,7 +131,9 @@ export interface ChatView {
 export type ChatClientFrame =
   | { type: "chat_send"; id: string; text: string }
   | { type: "chat_stop" }
-  | { type: "chat_retry" };
+  | { type: "chat_retry" }
+  /** Start a new conversation. The library is not touched. */
+  | { type: "chat_clear" };
 
 /** Server → browser chat frames: the chat, or a notice for one tab (limit reached, busy). */
 export type ChatServerFrame = { type: "chat"; chat: ChatView } | { type: "chat_notice"; message: string };

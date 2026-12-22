@@ -169,6 +169,10 @@ export class UserAgent extends Agent<Env, UserState> {
       await session.abort();
     } else if (frame.type === "chat_retry") {
       if (!(await session.busy())) await session.continue().catch(() => undefined);
+    } else if (frame.type === "chat_clear") {
+      // A reset while busy waits for the next boundary, so stop the answer first.
+      if (await session.busy()) await session.abort();
+      await session.reset();
     }
   }
 

@@ -207,6 +207,18 @@ describe("projectChat", () => {
     expect(failed("nothing_to_answer")).toBeNull();
   });
 
+  it("starts empty after a reset, without the old conversation's error", () => {
+    const failed = { "pi.live": { runFailure: { reason: "aborted", first: 10 } } };
+    const cleared = projectChat({ entries: [user(10, "Old"), { id: 12, kind: "pi.reset" }] as never, docs: failed });
+    expect(cleared).toEqual({ messages: [], busy: false, error: null, retrying: false });
+    // The watch may show only entries after the reset: an empty chat still hides the old error.
+    expect(projectChat({ entries: [], docs: failed })).toMatchObject({ messages: [], error: null });
+    // A new message after the reset waits for its own run: pending, without the old error.
+    const next = projectChat({ entries: [{ id: 12, kind: "pi.reset" }, user(14, "New")] as never, docs: failed });
+    expect(next).toMatchObject({ busy: true, error: null });
+    expect(next.messages.map((m) => m.text)).toEqual(["New", ""]);
+  });
+
   it("hides a stale failure once a newer message waits for its run", () => {
     const view = projectChat({
       entries: [user(10, "First"), user(14, "Second")] as never,
