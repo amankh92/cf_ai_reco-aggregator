@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatAdded } from "../src/web/VideoList";
+import { formatAdded } from "../src/web/format";
 
 describe("formatAdded", () => {
   const now = new Date(2026, 11, 22, 18, 41).getTime();
