@@ -2,7 +2,7 @@
 
 This project was built with **Claude Code** (Anthropic's coding agent in the terminal), running **Claude Opus 5.5**. These are my prompts, word for word and in time order, typos included. Tool output, system messages and the assistant's answers are not included.
 
-- Sessions: 2, from 2026-12-19 21:49 UTC to 2026-12-22 13:41 UTC.
+- Sessions: 2, from 2026-12-19 21:49 UTC to 2026-12-22 14:10 UTC.
 - *Answer* entries are my choices in the assistant's multiple-choice questions.
 - API keys were never typed into the chat. I put them in the git-ignored `.dev.vars` and in Wrangler secrets myself.
 - Generated with `node scripts/export-prompts.mjs <Claude Code transcript folder>`.
@@ -355,33 +355,45 @@ This project was built with **Claude Code** (Anthropic's coding agent in the ter
 >
 > we would need a prompt histroy file, files to explain the design and architecture and how to use the platform.
 
+**75** · 2026-12-22 13:48 UTC
+
+> make it so that users can just scroll my github project link and the instructions are there
+
+**76** · 2026-12-22 14:10 UTC
+
+> merge it and delete system-design.html
+
+**77** · 2026-12-22 14:10 UTC
+
+> yeah merge it
+
 ## Session 2: side questions (2026-12-20 onward)
 
-**75** · 2026-12-20 18:58 UTC
+**78** · 2026-12-20 18:58 UTC
 
 > does compaction preserve the original chat history of a session?
 
-**76** · 2026-12-20 18:59 UTC
+**79** · 2026-12-20 18:59 UTC
 
 > so if i want to export the conversation history of a long session, can i do it or not? a session which has been compacted a few times
 
-**77** · 2026-12-22 12:55 UTC
+**80** · 2026-12-22 12:55 UTC
 
 > epxlain the tables schemas and how theya are related to each other
 
-**78** · 2026-12-22 12:57 UTC
+**81** · 2026-12-22 12:57 UTC
 
 > why do we need this - mentions
 > ?
 
-**79** · 2026-12-22 12:58 UTC
+**82** · 2026-12-22 12:58 UTC
 
 > no i dont understand. i am not asking you to remove it. i am asking you to explain it dumbo. who fills it? whet's the process?
 
-**80** · 2026-12-22 13:00 UTC
+**83** · 2026-12-22 13:00 UTC
 
 > where is the quote coming from?
 
-**81** · 2026-12-22 13:15 UTC
+**84** · 2026-12-22 13:15 UTC
 
 > i ran a analysis on local. it seesm stuck in matching titles part of it.
