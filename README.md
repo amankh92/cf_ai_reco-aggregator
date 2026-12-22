@@ -27,6 +27,15 @@ Put `YOUTUBE_API_KEY` in `.dev.vars`, plus either `AI_GATEWAY_TOKEN` (the gatewa
 
 The `AI` binding always runs remotely, even in `npm run dev`, so Wrangler needs one Cloudflare account. If you are logged in to more than one, set `account_id` in `wrangler.jsonc` or export `CLOUDFLARE_ACCOUNT_ID`.
 
+Once Access protects the `workers.dev` URL, that remote binding must pass Access too, or `npm run dev` fails with "no Access Service Token credentials were found". Create an Access service token, add a Service Auth policy for it to the Worker's Access app, and put its credentials in a git-ignored `.env` (the dev server reads it):
+
+```sh
+CLOUDFLARE_ACCESS_CLIENT_ID=...
+CLOUDFLARE_ACCESS_CLIENT_SECRET=...
+```
+
+The token gets past Access without a login, so keep it out of git and rotate it if it leaks.
+
 Checks:
 
 ```sh
@@ -51,10 +60,11 @@ The app runs on its `workers.dev` URL, protected by Cloudflare Access. No custom
    The Worker rejects every `/api` and `/agents` request with 401 until step 3. Only the empty SPA page loads.
 2. Dashboard → Workers & Pages → `reco-aggregator` → Settings → Domains & Routes → **Enable Cloudflare Access** on the `workers.dev` route.
 3. Copy the AUD tag and the team domain from the pop-up into `ACCESS_AUD` and `ACCESS_TEAM_DOMAIN` in `wrangler.jsonc`. Deploy again.
-4. Zero Trust → Settings → Authentication → add the **One-time PIN** login method.
-5. On the Worker, open **Manage Cloudflare Access**:
-   - Policy: Allow, Include "Everyone" (or a list of emails). The default may allow only your Cloudflare account emails.
-   - Login methods: One-time PIN only. Turn on instant auth.
+   No pop-up? Set up Zero Trust first (dashboard → Zero Trust: pick a team name and the Free plan). If you cannot find the values, the Access login redirect for your URL holds both: the host is the team domain, and the `kid` parameter is the AUD tag.
+4. Zero Trust → Integrations → Identity providers → **Add new identity provider** → **One-time PIN**. New accounts do not have it by default.
+5. Zero Trust → Access controls → Applications → the Worker's app → **Edit**:
+   - Access policy: Allow, Include **Emails** (a list) or **Everyone**. Access emails a PIN only to addresses the policy allows.
+   - Identity providers: One-time PIN only. **Apply instant authentication** is optional (it needs exactly one provider).
 6. Keep the account on the Zero Trust Free plan (50 seats) and leave "User seat expiration" off. That gives a hard limit of 50 users.
 7. Pipeline and chat:
    - Create an AI Gateway (AI → AI Gateway) and put its id in `AI_GATEWAY_ID`. Store the Google AI Studio key on the gateway (BYOK) and turn on Authenticated Gateway.
