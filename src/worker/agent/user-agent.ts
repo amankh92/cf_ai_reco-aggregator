@@ -96,6 +96,8 @@ export class UserAgent extends Agent<Env, UserState> {
   private chatWatch: Promise<void> | null = null;
   private chatView: ChatView = { messages: [], busy: false, error: null, retrying: false };
   private chatFrameTimer: ReturnType<typeof setTimeout> | null = null;
+  /** While a clear runs (until this time), hold back frames that still show the old conversation. */
+  private clearingUntil = 0;
 
   constructor(ctx: AgentContext, env: Env) {
     super(ctx, env);
@@ -170,6 +172,7 @@ export class UserAgent extends Agent<Env, UserState> {
     } else if (frame.type === "chat_retry") {
       if (!(await session.busy())) await session.continue().catch(() => undefined);
     } else if (frame.type === "chat_clear") {
+      this.clearingUntil = Date.now() + 5_000;
       // A reset while busy waits for the next boundary, so stop the answer first.
       if (await session.busy()) await session.abort();
       await session.reset();
@@ -199,6 +202,11 @@ export class UserAgent extends Agent<Env, UserState> {
   /** Project pi's view and broadcast it, at most once per CHAT_FRAME_MS while streaming. */
   private publishChat(view: ViewLike, now: boolean): void {
     this.chatView = projectChat(view);
+    if (this.clearingUntil) {
+      // Skip the "Stopped." frame of an answer cut off by a clear: wait for the empty chat.
+      if (this.chatView.messages.length > 0 && Date.now() < this.clearingUntil) return;
+      this.clearingUntil = 0;
+    }
     if (now || !this.chatView.busy) {
       if (this.chatFrameTimer) clearTimeout(this.chatFrameTimer);
       this.chatFrameTimer = null;
