@@ -59,10 +59,14 @@ footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid var(--line);
 footer p { margin: 4px 0; }
 main { max-width: 1280px; }
 .layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
-@media (min-width: 1000px) { .layout { grid-template-columns: minmax(0, 1fr) minmax(360px, 440px); align-items: start; } .chat { position: sticky; top: 16px; } }
-.chat { border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; margin-top: 24px; max-height: calc(100vh - 32px); }
-.chat h2 { font-size: 18px; margin: 0 0 8px; }
-.chat-log { overflow-y: auto; flex: 1; min-height: 200px; }
+/* The chat has a fixed height; only its log scrolls. */
+.chat { border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; margin-top: 24px; height: min(70dvh, 640px); min-height: 360px; box-sizing: border-box; }
+@media (min-width: 1000px) { .layout { grid-template-columns: minmax(0, 1fr) minmax(360px, 440px); align-items: start; } .chat { position: sticky; top: 16px; height: calc(100dvh - 120px); max-height: 900px; } }
+.chat-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+.chat h2 { font-size: 18px; margin: 0; }
+.small-btn { min-height: 36px; font-size: 14px; padding: 0 12px; }
+.chat-log { overflow-y: auto; flex: 1 1 0; min-height: 0; overscroll-behavior: contain; }
+.chat-input textarea { max-height: 30dvh; }
 .chat-empty .row button { min-height: 36px; font-size: 14px; text-align: left; }
 .msg { margin: 10px 0; overflow-wrap: anywhere; }
 .msg p { margin: 4px 0; }
@@ -76,3 +80,48 @@ main { max-width: 1280px; }
 code { font-size: 0.9em; padding: 0 3px; border-radius: 3px; background: light-dark(#eef2f6, #1a2c40); }
 footer .tmdb { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 footer .tmdb img { display: block; height: 12px; width: auto; }
+
+/* Header tabs */
+.brand { display: flex; flex-wrap: wrap; align-items: center; gap: 24px; }
+.tabs a { padding: 8px 14px; border-radius: 8px; text-decoration: none; color: light-dark(#4a5d74, #9fb3c8); }
+.tabs a[aria-current="page"] { background: var(--ink); color: var(--bg); font-weight: 600; }
+
+/* Data tab */
+.data { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; margin-top: 24px; }
+.data-side { flex: 1 1 200px; max-width: 250px; display: flex; flex-direction: column; gap: 16px; }
+.data-side h2 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: light-dark(#4a5d74, #9fb3c8); }
+.data-main { flex: 999 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.table-list, .history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.table-list button { width: 100%; display: flex; justify-content: space-between; gap: 8px; background: none; border: 0; border-radius: 8px; min-height: 40px; padding: 0 10px; text-align: left; }
+.table-list button[aria-current="true"] { background: light-dark(#eef5fb, #13283f); box-shadow: inset 0 0 0 1px light-dark(#b9d3e8, #2d4a68); font-weight: 600; }
+.history button { width: 100%; background: none; border: 0; border-radius: 8px; min-height: 36px; padding: 0 10px; text-align: left; font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.table-list button:hover, .history button:hover { background: light-dark(#f2f8fd, #10233a); }
+.columns { display: flex; flex-direction: column; gap: 2px; margin: 0; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.columns > div { display: flex; justify-content: space-between; gap: 8px; }
+.columns dt { font-weight: 400; }
+.small { font-size: 13px; margin: 0; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.data-main h2 { margin: 0; font-size: 20px; }
+.data-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+.row.tight { margin-top: 0; gap: 8px; }
+.data-main label { margin: 0; font-size: 14px; }
+.sql-editor { font: 14px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 12px 14px; border-radius: 10px; background: light-dark(#f8fbfe, #0e1f33); resize: vertical; white-space: pre; overflow-x: auto; tab-size: 2; }
+button.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
+.chip-btn { min-height: 36px; font-size: 14px; padding: 0 12px; border-radius: 999px; background: transparent; }
+.sql-msg { margin: 0; padding: 10px 12px; border-radius: 8px; font-size: 14px; }
+.sql-error { background: light-dark(#fdf0ee, #3a1712); color: light-dark(#b42318, #ff8a7a); }
+.sql-warn { background: light-dark(#fff6e8, #352510); color: light-dark(#8a4b00, #ffb366); }
+.result-wrap { overflow: auto; max-height: 70vh; border: 1px solid var(--line); border-radius: 10px; }
+.result { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; }
+.result th, .result td { text-align: left; padding: 7px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; max-width: 420px; overflow: hidden; text-overflow: ellipsis; vertical-align: top; }
+.result th { position: sticky; top: 0; background: light-dark(#f2f8fd, #10233a); font-size: 13px; font-weight: 600; }
+.result tbody tr:last-child td { border-bottom: 0; }
+.result td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.result .null { color: light-dark(#6b7d92, #8196ad); font-size: 12px; }
+
+/* Spinner for videos in progress. With reduced motion it pulses slowly instead of spinning. */
+.spinner { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; border-radius: 50%; border: 2px solid light-dark(#b9d3e8, #2d4a68); border-top-color: light-dark(#1f6feb, #6cb6ff); animation: spin 0.8s linear infinite; box-sizing: border-box; }
+.status-queued .chip, .status-running .chip { border-color: light-dark(#1f6feb, #6cb6ff); }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: pulse 2s ease-in-out infinite; } }

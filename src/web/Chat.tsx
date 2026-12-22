@@ -18,12 +18,24 @@ const EXAMPLES = [
 
 export function Chat({ chat, connected, send, notice }: Props) {
   const [draft, setDraft] = useState("");
-  const endRef = useRef<HTMLDivElement>(null);
+  const logRef = useRef<HTMLDivElement>(null);
+  // Follow new text only while the reader is at the bottom of the log.
+  const stick = useRef(true);
   const busy = chat?.busy ?? false;
+  const hasMessages = (chat?.messages.length ?? 0) > 0 || Boolean(chat?.error);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [chat]);
+    const log = logRef.current;
+    // Scroll the log itself: scrollIntoView would also scroll the page.
+    if (log && stick.current) log.scrollTop = log.scrollHeight;
+  }, [chat, notice]);
+
+  const clear = () => {
+    if (window.confirm("Start a new chat? The current conversation will be cleared. Your library stays.")) {
+      stick.current = true;
+      send({ type: "chat_clear" });
+    }
+  };
 
   const submit = (text: string) => {
     const t = text.trim();
@@ -34,8 +46,21 @@ export function Chat({ chat, connected, send, notice }: Props) {
 
   return (
     <section className="chat" aria-label="Chat with your library">
-      <h2>Ask your library</h2>
-      <div className="chat-log" aria-live="polite">
+      <div className="chat-head">
+        <h2>Ask your library</h2>
+        <button type="button" className="small-btn" onClick={clear} disabled={!connected || !hasMessages}>
+          New chat
+        </button>
+      </div>
+      <div
+        className="chat-log"
+        aria-live="polite"
+        ref={logRef}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+        }}
+      >
         {!chat && <p className="hint">Connecting…</p>}
         {chat && chat.messages.length === 0 && (
           <div className="chat-empty">
@@ -78,7 +103,6 @@ export function Chat({ chat, connected, send, notice }: Props) {
             {notice}
           </p>
         )}
-        <div ref={endRef} />
       </div>
       <form
         className="chat-input"

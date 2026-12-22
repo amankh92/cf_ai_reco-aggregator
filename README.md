@@ -12,6 +12,7 @@ Design: [`docs/DESIGN.md`](docs/DESIGN.md).
 - **Phase 3 (catalog matching):** each extracted item is matched against TMDB (movies, TV), Open Library and Google Books (books), with a lookup cache in the user's SQLite and a short Gemini pick for unclear scores. Posters, catalog links, "Find match" / "Wrong match?" to fix a match by hand, TMDB attribution.
 - **Phase 4 (chat agent):** a Pi harness (`agents/harness/pi`, pi-durable 1.10) inside each user's `UserAgent`, on the same SQLite. Gemini Helium through AI Gateway with the binding (the gateway holds the key). Ten tools for agentic full-text search, filters, stats, details with timestamped citations, discover (TMDB, Open Library), and updates. Chat panel over the agent WebSocket with streaming, tool steps, Stop and Try again.
 - **Phase 5 (hardening):** daily chat limit (`DAILY_CHAT_LIMIT`) and one answer at a time, 16 KB API body limit, `no-store`/`nosniff` on API responses, CSP and security headers on the SPA (`public/_headers`), clients cannot write the synced state, Retry on failed videos, `npm run smoke`.
+- **Data tab:** browse the app tables and run read-only SQL on your own database. One statement, always inside a rolled-back transaction, up to 1,000 rows, CSV export, example queries and history.
 
 ## Local development
 

@@ -103,6 +103,41 @@ await check("SPA serves index.html for app routes", async () => {
   const csp = r.headers.get("content-security-policy");
   if (!csp) console.log("      note: no CSP header (the dev server may not apply public/_headers; check after deploy)");
 });
+await check("Data tab lists the four app tables", async () => {
+  const r = await call("/api/data/tables");
+  expect(r.status === 200, `status ${r.status}`);
+  const names = r.body.map((t) => t.name).join(",");
+  expect(names === "videos,items,mentions,lookups", names);
+  expect(r.body.every((t) => t.columns.length > 0), "a table without columns");
+});
+await check("Data tab browses a table, and refuses other tables", async () => {
+  const r = await call("/api/data/tables/videos?offset=0");
+  expect(r.status === 200 && typeof r.body.total === "number" && r.body.columns.includes("id"), `${r.status}`);
+  const hidden = await call("/api/data/tables/chat_turns");
+  expect(hidden.status === 404, `chat_turns: ${hidden.status}`);
+});
+await check("SQL: a SELECT returns rows", async () => {
+  const r = await post("/api/sql", { query: "SELECT COUNT(*) AS n FROM videos;" });
+  expect(r.status === 200 && r.body.columns[0] === "n" && typeof r.body.rows[0][0] === "number", JSON.stringify(r.body));
+});
+await check("SQL: writes are refused", async () => {
+  const r = await post("/api/sql", { query: "DELETE FROM videos" });
+  expect(r.status === 400 && r.body.error === "read_only", JSON.stringify(r.body));
+  const m = await post("/api/sql", { query: "SELECT 1; DROP TABLE videos" });
+  expect(m.status === 400 && m.body.error === "multiple", JSON.stringify(m.body));
+});
+await check("SQL: a write hidden behind WITH is rolled back", async () => {
+  const count = async () => (await post("/api/sql", { query: "SELECT COUNT(*) FROM lookups" })).body.rows[0][0];
+  const before = await count();
+  const r = await post("/api/sql", { query: "WITH x AS (SELECT 1) DELETE FROM lookups" });
+  expect(r.status === 200 || r.status === 400, `status ${r.status}`);
+  const after = await count();
+  expect(before === after, `lookups changed: ${before} → ${after}`);
+});
+await check("SQL: errors come back as SQLite's message", async () => {
+  const r = await post("/api/sql", { query: "SELECT titel FROM items" });
+  expect(r.status === 400 && r.body.error === "sql_error" && /no such column/.test(r.body.message), JSON.stringify(r.body));
+});
 await check("WebSocket sends the chat on connect", async () => {
   const { ws, chat } = await connect();
   ws.close();

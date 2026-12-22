@@ -2,7 +2,7 @@ import { getAgentByName } from "agents";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { Context, MiddlewareHandler } from "hono";
-import type { ItemType, VideoActionError } from "../shared/types";
+import type { ItemType, SqlError, SqlResponse, VideoActionError } from "../shared/types";
 import { authenticate } from "./auth/access";
 import { UserAgent, type ActionResult } from "./agent/user-agent";
 import { VideoPipeline } from "./pipeline/workflow";
@@ -55,6 +55,21 @@ const catalogDeps = (env: Env): CatalogDeps => {
 
 const ITEM_TYPES = new Set<string>(["book", "movie", "tv"]);
 
+const SQL_STATUS: Record<SqlError, 400 | 404> = {
+  empty: 400,
+  too_long: 400,
+  multiple: 400,
+  read_only: 400,
+  sql_error: 400,
+  unknown_table: 404,
+};
+
+function sqlReply(c: Context<AppEnv>, response: SqlResponse) {
+  return response.ok
+    ? c.json(response.result)
+    : c.json({ error: response.error, message: response.message }, SQL_STATUS[response.error]);
+}
+
 function reply<T>(c: Context<AppEnv>, result: ActionResult<T>, okStatus: 200 | 202 = 200) {
   return result.ok ? c.json(result.value, okStatus) : c.json({ error: result.error }, STATUS[result.error]);
 }
@@ -71,6 +86,18 @@ async function readJson(c: Context<AppEnv>): Promise<Record<string, unknown>> {
 app.get("/api/me", async (c) => c.json(await (await userAgent(c)).getProfile()));
 
 app.get("/api/videos", async (c) => c.json(await (await userAgent(c)).listVideos()));
+
+// Data tab: the app tables, one page of a table, and read-only SQL on the user's own database.
+app.get("/api/data/tables", async (c) => c.json(await (await userAgent(c)).dataTables()));
+
+app.get("/api/data/tables/:name", async (c) =>
+  sqlReply(c, await (await userAgent(c)).browseData(c.req.param("name"), c.req.query("offset"))),
+);
+
+app.post("/api/sql", async (c) => {
+  const body = await readJson(c);
+  return sqlReply(c, await (await userAgent(c)).runSql(body.query));
+});
 
 app.post("/api/videos", async (c) => {
   const body = await readJson(c);

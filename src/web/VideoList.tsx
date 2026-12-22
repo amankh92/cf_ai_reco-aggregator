@@ -65,7 +65,10 @@ export function VideoList({ videos, jobs, finished, onChanged }: ListProps) {
           >
             <span className="title">{v.title ?? v.url}</span>
             <span className="meta">{v.channel}</span>
-            <span className="chip">{stageText(v, jobs[v.id])}</span>
+            <span className="chip">
+              {RUNNING.has(v.status) && <span className="spinner" aria-hidden="true" />}
+              {stageText(v, jobs[v.id])}
+            </span>
           </button>
           {open === v.id && <VideoPanel id={v.id} finished={finished} onChanged={onChanged} />}
         </li>
@@ -141,6 +144,7 @@ function VideoPanel({ id, finished, onChanged }: { id: string; finished: number;
           Save notes
         </button>
         <button type="button" onClick={reanalyze} disabled={running}>
+          {running && <span className="spinner" aria-hidden="true" />}
           {running ? "Analyzing…" : detail.status === "failed" ? "Retry" : "Re-analyze"}
         </button>
         {message && <span className="hint">{message}</span>}

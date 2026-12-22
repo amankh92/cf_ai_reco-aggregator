@@ -7,8 +7,10 @@ import type {
   ChatClientFrame,
   ChatServerFrame,
   ChatView,
+  DataTableInfo,
   JobProgress,
   Profile,
+  SqlResponse,
   UserState,
   VideoActionError,
   VideoDetail,
@@ -24,6 +26,16 @@ import { parseYouTubeId, watchUrl } from "../pipeline/youtube";
 import type { CatalogDeps } from "../resolve/resolver";
 import type { ResolvedItem } from "../resolve/types";
 import { Library } from "./library";
+import {
+  browseTable,
+  checkReadOnly,
+  describeTables,
+  isDataTable,
+  MAX_OFFSET,
+  runReadOnly,
+  sqlErrorMessage,
+  type RawSql,
+} from "./sql";
 import { VideoStore, type LookupResult, type Sql, type VideoMeta } from "./store";
 
 export type ActionResult<T> = { ok: true; value: T } | { ok: false; error: VideoActionError };
@@ -84,6 +96,8 @@ export class UserAgent extends Agent<Env, UserState> {
   private chatWatch: Promise<void> | null = null;
   private chatView: ChatView = { messages: [], busy: false, error: null, retrying: false };
   private chatFrameTimer: ReturnType<typeof setTimeout> | null = null;
+  /** While a clear runs (until this time), hold back frames that still show the old conversation. */
+  private clearingUntil = 0;
 
   constructor(ctx: AgentContext, env: Env) {
     super(ctx, env);
@@ -157,6 +171,11 @@ export class UserAgent extends Agent<Env, UserState> {
       await session.abort();
     } else if (frame.type === "chat_retry") {
       if (!(await session.busy())) await session.continue().catch(() => undefined);
+    } else if (frame.type === "chat_clear") {
+      this.clearingUntil = Date.now() + 5_000;
+      // A reset while busy waits for the next boundary, so stop the answer first.
+      if (await session.busy()) await session.abort();
+      await session.reset();
     }
   }
 
@@ -183,6 +202,11 @@ export class UserAgent extends Agent<Env, UserState> {
   /** Project pi's view and broadcast it, at most once per CHAT_FRAME_MS while streaming. */
   private publishChat(view: ViewLike, now: boolean): void {
     this.chatView = projectChat(view);
+    if (this.clearingUntil) {
+      // Skip the "Stopped." frame of an answer cut off by a clear: wait for the empty chat.
+      if (this.chatView.messages.length > 0 && Date.now() < this.clearingUntil) return;
+      this.clearingUntil = 0;
+    }
     if (now || !this.chatView.busy) {
       if (this.chatFrameTimer) clearTimeout(this.chatFrameTimer);
       this.chatFrameTimer = null;
@@ -220,6 +244,34 @@ export class UserAgent extends Agent<Env, UserState> {
 
   async getVideoDetail(videoId: string): Promise<VideoDetail | null> {
     return this.store.getVideoDetail(videoId);
+  }
+
+  // ---- Data tab: read-only SQL on this user's own database ---------------------
+
+  private get rawSql(): RawSql {
+    return this.ctx.storage.sql as unknown as RawSql;
+  }
+
+  private readonly rollbackTx = <T>(fn: () => T): T => this.ctx.storage.transactionSync(fn);
+
+  async dataTables(): Promise<DataTableInfo[]> {
+    return describeTables(this.rawSql);
+  }
+
+  async browseData(name: unknown, offset: unknown): Promise<SqlResponse> {
+    if (!isDataTable(name)) return { ok: false, error: "unknown_table", message: "No such table." };
+    const start = Math.min(Math.max(0, Math.floor(Number(offset) || 0)), MAX_OFFSET);
+    return { ok: true, result: browseTable(this.rawSql, this.rollbackTx, name, start) };
+  }
+
+  async runSql(query: unknown): Promise<SqlResponse> {
+    const check = checkReadOnly(query);
+    if (!check.ok) return check;
+    try {
+      return { ok: true, result: runReadOnly(this.rawSql, this.rollbackTx, check.query) };
+    } catch (err) {
+      return { ok: false, error: "sql_error", message: sqlErrorMessage(err) };
+    }
   }
 
   async submitVideo(url: unknown, notes: unknown): Promise<ActionResult<VideoSummary>> {
